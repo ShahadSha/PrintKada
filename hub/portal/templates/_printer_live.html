@@ -1,0 +1,51 @@
+{# Parts of Admin → Printers that change by themselves. Rendered with the page, then
+   refreshed by /admin/printers/live (elements marked data-live). #}
+{% from "_status.html" import alerts %}
+
+{% macro status_cell(p) -%}
+  {% if p.disabled %}<span class="pill stopped" title="Not taking jobs, hidden from the Print page, not shared">disabled</span>
+  {% else %}<span class="pill {{ p.state }}">{{ p.state }}</span>{% endif %}
+  {% if p.state == 'waiting' and not p.alerts %}<br><span class="small">Is the printer on?</span>{% endif %}
+  <br>{{ alerts(p) }}
+  {% if p.message and not p.alerts and p.state != 'waiting' %}<br><span class="muted small">{{ p.message }}</span>{% endif %}
+  {% if not p.disabled and p.state == 'stopped' %}{{ button(url_for('admin_printer_action', name=p.name, action='resume'), 'Resume') }}{% endif %}
+  {% if p.jobs %}<div class="small" style="margin-top:4px">{{ p.jobs }} job{{ '' if p.jobs == 1 else 's' }} in the queue
+    {{ button(url_for('admin_printer_action', name=p.name, action='cancelall'), 'Cancel all', cls='danger', ask='Cancel everything waiting on ' ~ p.name ~ '?') }}</div>{% endif %}
+{%- endmacro %}
+
+{% macro button(url, label, do='', cls='secondary', ask='') -%}
+  <form class="inline" method="post" action="{{ url }}" {% if ask %}onsubmit="return confirm(this.dataset.ask)" data-ask="{{ ask }}"{% endif %}>
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button class="sm {{ cls }}" {% if do %}name="do" value="{{ do }}"{% endif %}>{{ label }}</button></form>
+{%- endmacro %}
+
+{% macro care_pill(k) -%}
+  {% if k.step %}needs your answer{% elif k.waiting %}page waiting{% elif not k.enabled %}off{% else %}{{ k.label }} · next {{ k.next_str }}{% endif %}
+{%- endmacro %}
+
+{% macro care_state(p) -%}
+  {% set k = p.care %}{% set url = url_for('admin_printer_care', name=p.name) %}
+  {% if k.error %}<div class="flash warn">{{ k.error }}. {% if k.enabled %}It will be tried again within the next day or so.{% endif %}</div>{% endif %}
+  {% if k.waiting %}<p class="small">A page is on its way. If nothing happens, check that the printer is on.</p>{% endif %}
+  {% if k.step %}
+  <div class="care-step">
+    {% if k.step == 'look' %}<strong>Did the last page print well?</strong>
+      <p class="small muted">Look for all four colors, black, cyan, magenta and yellow, without gaps or streaks.</p>
+      <div class="actions">{{ button(url, 'Looks good', 'good', '') }}{{ button(url, 'Colors missing or streaky', 'bad') }}</div>
+    {% elif k.step == 'clean' %}<strong>Clean the print heads (round {{ k.rounds + 1 }} of {{ k.max_rounds }})</strong>
+      <p class="small muted">This uses some ink and takes a minute or two.</p>
+      <div class="actions">{{ button(url, 'Clean now', 'clean', '') }}{{ button(url, 'Not now', 'dismiss') }}</div>
+    {% elif k.step == 'test' %}<strong>Now check the result</strong>
+      <p class="small muted">Wait until the printer has finished cleaning and its light stops blinking, then print a test.</p>
+      <div class="actions">{{ button(url, 'Print a test', 'check', '') }}{{ button(url, 'Not now', 'dismiss') }}</div>
+    {% elif k.step == 'rest' %}<strong>Let the printer rest</strong>
+      <p class="small muted">{{ k.max_rounds }} cleanings didn't fix it, and more would only waste ink. Turn the printer off with its own button,
+        leave it for at least 12 hours, then print a test.</p>
+      <div class="actions">{{ button(url, 'Print a test', 'check', '') }}{{ button(url, 'Dismiss', 'dismiss') }}</div>
+    {% else %}<strong>Clean it from the printer</strong>
+      <p class="small muted">This printer's driver can't start a cleaning from here. Use the printer's own buttons or menu, or the maker's software.</p>
+      <div class="actions">{{ button(url, 'OK', 'dismiss') }}</div>{% endif %}
+  </div>{% endif %}
+  <p class="small">{% if k.last_print_str %}Last printed: {{ k.last_print_str }}. {% endif %}{% if k.last_care_str %}Last care page: {{ k.last_care_str }}. {% endif %}
+    {%- if k.next_part > 1 %}Next page uses space {{ k.next_part }} of {{ k.parts }} on the same sheet. {{ button(url, 'Start a new sheet', 'newsheet') }}{% endif %}</p>
+{%- endmacro %}

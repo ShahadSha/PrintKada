@@ -2,6 +2,7 @@
 {% from "_status.html" import alerts, supplies, device_link %}
 {% block content %}
 {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+{% for name in care_reminders %}<div class="flash warn">{{ name }} prints its nozzle care page soon. Load the part-used sheet the same way round as last time to save paper.</div>{% endfor %}
 
 <div class="tiles">
   <a class="tile" href="{{ url_for('print_page') }}">

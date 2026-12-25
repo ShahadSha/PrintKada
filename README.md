@@ -224,6 +224,17 @@ Avahi, so the printer scan only finds the printer's `lpd://` address. Either:
 **Use a vendor driver instead** for an older printer, a non-IPP connection, or a printer that prints
 wrongly with `everywhere` (bad margins, a missing feature you need).
 
+### Keeping inkjet nozzles from clogging
+
+Inkjets clog when they sit unused. Under **Admin → Printers → Keep nozzles from clogging**, each printer can
+print a small page with every color on its own schedule (every few days, weeks or months; off by default), either
+only when nothing else was printed in that time or always. To save paper, a sheet can be used 2, 4, 8 or 12 times:
+load it again the same way round and the next page prints in the next free space. After each page, the Admin page asks how
+it looks and, when colors are missing, walks through cleaning and testing (at most three times in a row). The printer has to be on. If it isn't, one page
+waits for it; more don't pile up.
+
+**Self test page** and **Clean print heads** are in a printer's **Maintenance** menu when its driver supports them.
+
 ### Finding and installing a driver
 
 The image already has `printer-driver-all`, HPLIP, Gutenprint, Foomatic and the

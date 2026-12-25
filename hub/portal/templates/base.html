@@ -159,6 +159,22 @@
     .driver-row:hover, .driver-row:focus-visible { border-color:var(--accent); }
     .driver-row strong { display:block; font-size:14px; }
     .driver-row span { display:block; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
+    .pair { display:flex; gap:8px; } .pair > * { flex:1; min-width:0; }
+    .care .actions { margin-top:12px; }
+    .care-step { border:1px solid var(--accent); border-radius:8px; padding:12px; margin:8px 0 12px; }
+    .care-step p { margin:4px 0 0; }
+    .pill.waiting { color:var(--warn); border-color:var(--warnline); }
+    /* Small dropdown for less common actions. */
+    details.menu > summary { list-style:none; display:inline-block; padding:3px 10px; border:1px solid var(--accent); border-radius:6px;
+                             color:var(--accent); font-size:13px; font-weight:500; }
+    details.menu > summary::-webkit-details-marker { display:none; }
+    details.menu > summary::after { content:' ▾'; }
+    details.menu > div { position:fixed; z-index:20; display:flex; flex-direction:column; min-width:170px; padding:6px;
+                         background:var(--card); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.25); }
+    details.menu:not([open]) > div { display:none; }
+    details.menu > div button { width:100%; text-align:left; border-color:transparent; padding:8px 10px; color:var(--text); }
+    details.menu > div button:hover { background:var(--bg); }
+    details.menu > div button.danger { color:var(--err); }
     /* Collapsible panel: bordered box, full-width clickable header, turning arrow. */
     details.fold { border:1px solid var(--line); border-radius:8px; background:var(--card); }
     details.fold > summary { list-style:none; display:flex; align-items:center; gap:10px;

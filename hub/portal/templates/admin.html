@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% from "_status.html" import alerts, device_link %}
+{% from "_status.html" import device_link %}
+{% from "_printer_live.html" import status_cell, button, care_pill, care_state with context %}
 {% block title %}Admin · {{ hub_name }}{% endblock %}
 {% block content %}
 {% if not env.usb_bus %}
@@ -44,30 +45,113 @@
       <td><strong>{{ p.name }}</strong>{% if p.default %} <span class="pill">default</span>{% endif %}<br>
           <span class="muted small">{{ p.info }}{% if p.location %} · {{ p.location }}{% endif %}</span></td>
       <td class="small"><code>{{ p.uri }}</code><br><span class="muted">{{ (p.device_model or p.model) }}</span></td>
-      <td>{% if p.disabled %}<span class="pill stopped" title="Not taking jobs, hidden from the Print page, not shared">disabled</span>
-          {% else %}<span class="pill {{ p.state }}">{{ p.state }}</span>{% endif %}
-          <br>{{ alerts(p) }}
-          {% if p.message and not p.alerts %}<br><span class="muted small">{{ p.message }}</span>{% endif %}</td>
+      <td data-live="status" data-printer="{{ p.name }}">{{ status_cell(p) }}</td>
       <td><div class="actions" style="align-items:center">
         {{ device_link(p.web) }}
-        {% for action, label, cls in [('test','Test page','secondary'),('default','Make default','secondary'),('resume','Resume','secondary'),('disable','Disable','secondary'),('enable','Enable','secondary'),('delete','Delete','danger')] %}
-          {% if not (action == 'default' and (p.default or p.disabled))
-                and not (action == 'test' and p.disabled)
-                and not (action == 'resume' and (p.disabled or p.state != 'stopped'))
-                and not (action == 'disable' and p.disabled)
-                and not (action == 'enable' and not p.disabled) %}
-          <form class="inline" method="post" action="{{ url_for('admin_printer_action', name=p.name, action=action) }}"
-                {% if action == 'delete' %}onsubmit="return confirm('Delete printer {{ p.name }}?')"{% endif %}>
-            <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-            <button class="sm {{ cls }}">{{ label }}</button>
-          </form>
-          {% endif %}
-        {% endfor %}
+        {% macro act(action, label, cls='secondary', ask='') %}{{ button(url_for('admin_printer_action', name=p.name, action=action), label, cls=cls, ask=ask) }}{% endmacro %}
+        {% if p.disabled %}{{ act('enable', 'Enable') }}{% else %}{{ act('test', 'Test page') }}
+        <details class="menu"><summary>Maintenance</summary><div>
+          {% if 'selftest' in p.commands %}{{ act('selftest', 'Self test page') }}{% endif %}
+          {% if 'clean' in p.commands %}{{ act('clean', 'Clean print heads', ask='Clean the print heads of ' ~ p.name ~ '? It uses ink, so do it only when colors are missing or streaky.') }}{% endif %}
+          <button type="button" class="sm secondary" data-care="care-{{ p.name }}">Nozzle care settings</button>
+        </div></details>{% endif %}
+        <details class="menu"><summary>More</summary><div>
+          {% if not p.default and not p.disabled %}{{ act('default', 'Make default') }}{% endif %}
+          {% if not p.disabled %}{{ act('disable', 'Disable') }}{% endif %}
+          {{ act('delete', 'Delete', 'danger', 'Delete printer ' ~ p.name ~ '?') }}
+        </div></details>
       </div></td>
     </tr>
+    {% if not p.disabled %}{% set k = p.care %}
+    <tr><td colspan="4">
+      <details class="fold care" id="care-{{ p.name }}" {{ 'open' if k.step }}><summary>Keep nozzles from clogging
+        <span class="pill" data-live="pill" data-printer="{{ p.name }}">{{ care_pill(k) }}</span></summary>
+      <div>
+        <p class="muted small" style="margin-top:0">For inkjets that sit unused: prints a small page with every color on a schedule.
+          Laser printers don't need it. The printer has to be on, with paper loaded.</p>
+        <div data-live="care" data-printer="{{ p.name }}">{{ care_state(p) }}</div>
+        <form method="post" action="{{ url_for('admin_printer_care', name=p.name) }}">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <div class="checks"><label><input type="checkbox" name="enabled" value="1" {{ 'checked' if k.enabled }}> Print a nozzle care page automatically</label></div>
+          <div class="row">
+            <div><label for="every-{{ p.name }}">Every</label>
+              <div class="pair"><input id="every-{{ p.name }}" type="number" name="every" min="1" max="365" required value="{{ k.every }}">
+              <select name="unit" aria-label="Unit">{% for u in ('days', 'weeks', 'months') %}<option value="{{ u }}" {{ 'selected' if k.unit == u }}>{{ u[:-1] }}(s)</option>{% endfor %}</select></div></div>
+            <div><label for="when-{{ p.name }}">Print it</label>
+              <select id="when-{{ p.name }}" name="when">
+                <option value="idle" {{ 'selected' if k.only_idle }}>Only if unused</option>
+                <option value="always" {{ 'selected' if not k.only_idle }}>Always</option></select></div>
+            <div><label for="from-{{ p.name }}">Between</label>
+              <div class="pair"><select id="from-{{ p.name }}" name="hour_from">{% for h in range(24) %}<option value="{{ h }}" {{ 'selected' if k.hour_from == h }}>{{ '%02d:00' % h }}</option>{% endfor %}</select>
+              <select name="hour_to" aria-label="and">{% for h in range(1, 25) %}<option value="{{ h }}" {{ 'selected' if k.hour_to == h }}>{{ '%02d:00' % h }}</option>{% endfor %}</select></div></div>
+            <div><label for="parts-{{ p.name }}">Paper</label>
+              <select id="parts-{{ p.name }}" name="parts">{% for n, t in ((1, 'New sheet each time'), (2, 'Use a sheet twice'), (4, 'Use a sheet 4 times'), (8, 'Use a sheet 8 times'), (12, 'Use a sheet 12 times')) if n in p.layouts %}<option value="{{ n }}" {{ 'selected' if k.parts == n }}>{{ t }}</option>{% endfor %}</select></div>
+          </div>
+          <p class="muted small"><strong>Only if unused</strong> skips the page when something else was printed in that time. Pick
+            <strong>Always</strong> if you mostly print in black, so the colors get used too.</p>
+          <p class="muted small"><strong>To save paper</strong>, use a sheet more than once: keep it and load it the same way round just before the next page is due. Until then
+            leave it out of the tray, or a normal print could land on it. The Home page reminds you a day ahead.</p>
+          <div class="actions">
+            <button name="do" value="save">Save</button>
+            <button class="secondary" name="do" value="now" formnovalidate title="Uses the saved settings">Print one now</button>
+          </div>
+        </form>
+      </div></details>
+    </td></tr>{% endif %}
     {% endfor %}
   </table></div>
   {% else %}<p>No printers yet. Add one below.</p>{% endif %}
+  {% if printers %}<script>
+  (function () {
+    // Keep status, jobs and nozzle care up to date without a reload (the Scan page does the same).
+    var cells = document.querySelectorAll('[data-live]'), shown = {}, busy = false;
+    function poll() {
+      if (document.hidden || busy) return;
+      busy = true;
+      fetch({{ url_for('admin_printers_live')|tojson }}, {credentials: 'same-origin'})
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(function (data) {
+          cells.forEach(function (el, i) {
+            var p = data.printers[el.dataset.printer], html = p && p[el.dataset.live];
+            if (html === undefined || shown[i] === html) return;   // unchanged: leave it alone
+            if (el.querySelector('button.busy')) return;
+            var asked = el.querySelector('.care-step');
+            shown[i] = html;
+            el.innerHTML = html;
+            if (!asked && el.querySelector('.care-step')) el.closest('details').open = true;   // a new question
+          });
+        })
+        .catch(function () {})                                     // try again next time
+        .finally(function () { busy = false; });
+    }
+    setInterval(poll, 3000);
+    document.addEventListener('visibilitychange', poll);
+
+    // Menus: placed with position:fixed, because the table would cut them off.
+    var menus = document.querySelectorAll('details.menu');
+    function closeAll(except) { menus.forEach(function (m) { if (m !== except) m.open = false; }); }
+    menus.forEach(function (m) {
+      m.addEventListener('toggle', function () {
+        if (!m.open) return;
+        closeAll(m);
+        var r = m.querySelector('summary').getBoundingClientRect(), box = m.querySelector('div');
+        box.style.left = Math.max(8, Math.min(r.left, document.documentElement.clientWidth - box.offsetWidth - 8)) + 'px';
+        box.style.top = (r.bottom + 4 + box.offsetHeight > window.innerHeight ? Math.max(8, r.top - box.offsetHeight - 4) : r.bottom + 4) + 'px';
+      });
+    });
+    document.addEventListener('click', function (e) {
+      var care = e.target.closest('[data-care]');
+      if (care) {
+        var box = document.getElementById(care.dataset.care);
+        box.open = true; box.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+      }
+      closeAll(care ? null : e.target.closest('details.menu'));
+    });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeAll(); });
+    window.addEventListener('scroll', function () { closeAll(); }, {passive: true});
+    window.addEventListener('resize', function () { closeAll(); });
+  })();
+  </script>{% endif %}
 </div>
 
 <div class="card" id="add-printer" style="scroll-margin-top:12px">

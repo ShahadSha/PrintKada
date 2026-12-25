@@ -26,6 +26,7 @@ from flask import (Flask, Response, abort, flash, redirect, render_template,
                    request, session, url_for)
 from werkzeug.utils import secure_filename
 
+import care
 import scanproxy
 import scanview
 import store
@@ -59,6 +60,8 @@ ACCEPTED = PRINTABLE | (OFFICE if HAS_OFFICE else set())
 JOB_STATES = {3: "pending", 4: "held", 5: "printing", 6: "stopped",
               7: "canceled", 8: "aborted", 9: "completed"}
 PRINTER_STATES = {3: "idle", 4: "printing", 5: "stopped"}
+WAITING_RE = re.compile(r"waiting for printer to become|unavailable at this time|not responding|"
+                        r"unable to locate printer|is offline", re.I)
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,127}$")
 PAGES_RE = re.compile(r"^\d+(-\d+)?(,\d+(-\d+)?)*$")
@@ -133,6 +136,7 @@ app.config.update(SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_HTTPONLY=True,
 # Before store.init() creates it: no database yet means a brand-new install.
 NEW_INSTALL = not os.path.exists(store.DB_PATH)
 store.init()
+care.init()
 app.register_blueprint(scanproxy.bp)
 app.register_blueprint(scanview.bp)
 
@@ -811,6 +815,9 @@ def list_printers(details=True, include_disabled=True):
     out = []
     for name, a in sorted(printers.items()):
         disabled = is_rejecting(a)
+        message = a.get("printer-state-message", "")
+        # CUPS says "printing" even while it's only waiting for a printer that's off.
+        waiting = a.get("printer-state") == 4 and WAITING_RE.search(message)
         if disabled and not include_disabled:
             continue
         status = printer_status(c, name, a.get("device-uri", "")) if details and not disabled else {}
@@ -821,8 +828,8 @@ def list_printers(details=True, include_disabled=True):
             "location": a.get("printer-location", ""),
             "model": a.get("printer-make-and-model", ""),
             "uri": a.get("device-uri", ""),
-            "state": PRINTER_STATES.get(a.get("printer-state"), "?"),
-            "message": a.get("printer-state-message", ""),
+            "state": "waiting" if waiting else PRINTER_STATES.get(a.get("printer-state"), "?"),
+            "message": message,
             "accepting": not disabled,
             "disabled": disabled,
             "shared": a.get("printer-is-shared", True),
@@ -1017,6 +1024,7 @@ def _warm_ppds():
 
 
 threading.Thread(target=_warm_ppds, daemon=True).start()
+care.start(conn)
 
 
 # ----------------------------------------------------------------- public ---
@@ -1038,7 +1046,9 @@ def index():
         printers, err = list_printers(include_disabled=False), None
     except (RuntimeError, cups.IPPError) as e:
         printers, err = [], f"Cannot reach CUPS: {e}"
-    return render_template("home.html", printers=printers, error=err, scanners=list_scanners())
+    reminders = [p["name"] for p in printers if care.view(care.get(p["name"]))["load_sheet"]]
+    return render_template("home.html", printers=printers, error=err, scanners=list_scanners(),
+                           care_reminders=reminders)
 
 
 @app.get("/print")
@@ -1261,10 +1271,42 @@ def cancel_job(job_id):
 
 
 # ------------------------------------------------------------------ admin ---
+def admin_printers():
+    """Printers plus their queue length and nozzle care, for Admin → Printers."""
+    printers, queued = list_printers(), {}
+    try:
+        c = conn()
+        care.refresh(c)
+        for a in c.getJobs(which_jobs="not-completed", requested_attributes=["job-id", "job-printer-uri"]).values():
+            name = a.get("job-printer-uri", "").rsplit("/", 1)[-1]
+            queued[name] = queued.get(name, 0) + 1
+    except (RuntimeError, cups.IPPError):
+        pass                                 # shows what was known at the last check
+    for p in printers:
+        p["care"], p["jobs"] = care.view(care.get(p["name"])), queued.get(p["name"], 0)
+    return printers
+
+
+@app.get("/admin/printers/live")
+@require_admin
+def admin_printers_live():
+    """Polled by the Admin page, so printer status changes without a reload."""
+    try:
+        printers = admin_printers()
+    except (RuntimeError, cups.IPPError):
+        return {"printers": {}}, 503         # CUPS restarting: the page keeps what it shows
+    live = app.jinja_env.get_template("_printer_live.html").make_module(
+        {"csrf_token": csrf_token, "url_for": url_for})
+    return {"printers": {p["name"]: {"status": live.status_cell(p), "pill": live.care_pill(p["care"]),
+                                     "care": live.care_state(p)} for p in printers}}
+
+
 @app.get("/admin")
 @require_admin
 def admin():
-    printers = list_printers()
+    printers = admin_printers()
+    for p in printers:
+        p["commands"], p["layouts"] = care.abilities(conn(), p["name"])
     devices = None
     if request.args.get("discover"):
         try:
@@ -1413,6 +1455,7 @@ def admin_printer_action(name, action):
         _status_cache.clear()
         if action == "delete":
             c.deletePrinter(name)
+            care.forget(name)
             flash(f"Removed {name}.", "ok")
         elif action == "default":
             c.setDefault(name)
@@ -1420,6 +1463,16 @@ def admin_printer_action(name, action):
         elif action == "test":
             job = c.printTestPage(name)
             flash(f"Test page sent to {name} (job {job}).", "ok")
+        elif action in care.COMMANDS:
+            if action not in care.commands(c, name):
+                abort(404)
+            job = care.run_command(name, action)
+            flash((f"Cleaning the print heads of {name} (job {job}). Print a self test page afterwards to check."
+                   if action == "clean" else f"Self test page sent to {name} (job {job}). Gaps in the pattern mean "
+                   "blocked nozzles: clean the print heads, then test again."), "ok")
+        elif action == "cancelall":
+            c.cancelAllJobs(name=name, purge_jobs=False)     # keep the job history
+            flash(f"Canceled everything waiting on {name}.", "ok")
         elif action == "resume":
             c.enablePrinter(name)
             c.acceptJobs(name)
@@ -1440,6 +1493,41 @@ def admin_printer_action(name, action):
             abort(404)
     except cups.IPPError as e:
         flash(f"{action} failed: {e}", "error")
+    except RuntimeError as e:
+        flash(f"Couldn't send that to {name}: {e}", "error")
+    return redirect(url_for("admin") + "#printers")
+
+
+@app.post("/admin/printers/<name>/care")
+@require_admin
+def admin_printer_care(name):
+    """Nozzle care: save the schedule, print a page now, or start on a fresh sheet."""
+    c = conn()
+    if not NAME_RE.match(name) or name not in c.getPrinters():
+        abort(404)
+    do = request.form.get("do", "save")
+    try:
+        if do == "now":
+            care.refresh(c)
+            job = care.send(c, name)
+            flash(f"Nozzle care page sent to {name} (job {job})." if job else
+                  f"{name} already has a nozzle care page waiting. Is the printer on?", "ok" if job else "error")
+        elif do in ("good", "bad", "clean", "check", "dismiss"):
+            message = care.answer(c, name, do)
+            if message:
+                flash(message, "ok")
+        elif do == "newsheet":
+            care.update(name, next_part=1)
+            flash(f"The next nozzle care page on {name} starts a new sheet.", "ok")
+        else:
+            values = care.parse_form(request.form)
+            care.save(name, values)
+            flash(f"Nozzle care for {name}: {care.view(care.get(name))['label']}." if values["enabled"]
+                  else f"Nozzle care for {name} is off.", "ok")
+    except ValueError as e:
+        flash(str(e), "error")
+    except RuntimeError as e:
+        flash(f"Couldn't print on {name}: {e}", "error")
     return redirect(url_for("admin") + "#printers")
 
 
