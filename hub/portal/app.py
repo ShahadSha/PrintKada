@@ -22,8 +22,8 @@ from pathlib import Path
 
 import cups
 import requests
-from flask import (Flask, Response, abort, flash, redirect, render_template,
-                   request, session, url_for)
+from flask import (Flask, Response, abort, flash, get_flashed_messages, redirect,
+                   render_template, request, session, url_for)
 from werkzeug.utils import secure_filename
 
 import care
@@ -1168,8 +1168,27 @@ def account_form_error(username, password, password2=None):
     return None
 
 
+def upload_reply(response):
+    """The Print page's upload script (X-Upload header) gets JSON instead of a redirect.
+
+    On errors it shows the message itself, so the chosen file and settings stay in the form.
+    """
+    if not request.headers.get("X-Upload"):
+        return response
+    messages = get_flashed_messages(with_categories=True)
+    if messages and messages[-1][0] == "error":
+        return {"ok": False, "error": messages[-1][1]}
+    for category, message in messages:
+        flash(message, category)             # shown by the page it goes to next
+    return {"ok": True, "next": response.location}
+
+
 @app.post("/print")
 def print_file():
+    return upload_reply(send_upload_to_printer())
+
+
+def send_upload_to_printer():
     f = request.files.get("file")
     printer = request.form.get("printer", "")
     if not f or not f.filename:
@@ -1757,4 +1776,4 @@ def admin_user_action(username, action):
 @app.errorhandler(413)
 def too_large(_):
     flash(f"That upload is larger than the {upload_limit_mb()} MB limit.", "error")
-    return redirect(request.referrer or url_for("index"))
+    return upload_reply(redirect(request.referrer or url_for("index")))

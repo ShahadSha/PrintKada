@@ -38,7 +38,12 @@ New to printer and scanner jargon (ADF, IPP, eSCL, PPD…)? See [Help: terms exp
 
 ## What this fork adds
 
-All of it is on the **Admin → Printers** page:
+On the **Print** page:
+
+- **Easier uploads**: drop a file anywhere on the page, see the upload progress, and cancel it. If something goes wrong, your
+  file and settings stay filled in.
+
+On the **Admin → Printers** page:
 
 - **Nozzle care for inkjets**: prints a small color page on a schedule, so a printer that sits unused doesn't clog. Off
   until you turn it on. It can reuse one sheet up to 12 times. See

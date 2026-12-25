@@ -118,6 +118,31 @@
       .table-scroll tr:has(> th[colspan]) { display:block; }
     }
     @media (max-width:600px) { .tile { min-height:180px; padding:24px 16px; } .tile-icon { width:72px; height:72px; } .tile-icon svg { width:40px; height:40px; } }
+    /* File chooser on the Print page: the real file input lies on top, invisible, so clicking,
+       dropping a file and the keyboard work as usual. Plain input without JavaScript. */
+    .filebox.on { position:relative; border:2px dashed var(--line); border-radius:12px; background:var(--bg); transition:border-color .15s, background .15s; }
+    .filebox.on:hover, .filebox.on:focus-within, .filebox.over { border-color:var(--accent); }
+    .filebox.on:focus-within { outline:2px solid var(--accent); outline-offset:2px; }
+    .filebox.over { background:color-mix(in srgb, var(--accent) 12%, var(--bg)); }
+    .filebox.on.has { border-style:solid; } .filebox.on.bad { border-color:var(--err); }
+    .filebox.on input[type=file] { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+    .filebox-empty { display:flex; flex-direction:column; align-items:center; gap:2px; padding:26px 16px; text-align:center; }
+    .filebox-empty svg { width:36px; height:36px; color:var(--accent); margin-bottom:6px; }
+    .filebox-empty u { color:var(--accent); text-underline-offset:3px; }
+    .filebox-file { display:flex; align-items:center; gap:14px; padding:14px 16px; }
+    .filebox-type { flex:none; display:grid; place-items:center; width:46px; height:46px; border-radius:10px; font-size:12px; font-weight:700;
+                    color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, transparent); }
+    .filebox-name { flex:1; min-width:0; } .filebox-name strong { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; }
+    .filebox-file button { position:relative; z-index:1; flex:none; }
+    .filebox:not(.on) .filebox-empty { display:none; }
+    .print-fields[inert] { opacity:.5; }
+    .upload { margin-top:18px; padding:14px 16px; border:1px solid var(--accent); border-radius:10px; }
+    .upload-line { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:30px; }
+    .upload-bar { height:10px; margin:8px 0 6px; border-radius:5px; background:var(--bg); border:1px solid var(--line); overflow:hidden; }
+    .upload-bar div { height:100%; width:0; border-radius:5px; background:var(--accent); transition:width .2s; }
+    .upload.working .upload-bar div { width:35%; animation:slide 1.2s ease-in-out infinite alternate; }
+    @keyframes slide { to { transform:translateX(186%); } }
+    @media (prefers-reduced-motion: reduce) { .upload.working .upload-bar div { width:100%; animation:none; opacity:.6; } }
     .size-hint { margin-top:4px; min-height:1.2em; }
     .size-hint.too-big { color:var(--err); font-weight:600; }
     button:disabled { opacity:.45; cursor:not-allowed; }
@@ -208,7 +233,7 @@
 <script>
 // Check upload size as soon as a file is picked (the server enforces it too).
 document.querySelectorAll('input[type=file][data-max-mb]').forEach(function (input) {
-  var hint = input.nextElementSibling;
+  var hint = input.parentElement.querySelector('.size-hint');
   var button = input.form && input.form.querySelector('button[type=submit], button:not([type])');
   function fmt(b) { return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
   input.addEventListener('change', function () {

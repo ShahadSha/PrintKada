@@ -11,11 +11,24 @@
   {% if not printers %}
     <p>No printers are set up yet. An administrator can add one on the <a href="{{ url_for('admin') }}">Admin</a> page.</p>
   {% else %}
-  <form method="post" action="{{ url_for('print_file') }}" enctype="multipart/form-data" data-busy="Sending to printer…">
+  <form method="post" action="{{ url_for('print_file') }}" enctype="multipart/form-data" id="print-form" data-busy="Sending to printer…">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div class="print-fields">
     <label for="file">File <span class="pill" style="font-weight:500">max {{ max_mb }} MB</span></label>
-    <input id="file" type="file" name="file" required accept="{{ accepted|join(',') }}" data-max-mb="{{ max_mb }}">
-    <div class="size-hint small muted" aria-live="polite"></div>
+    <div class="filebox" id="filebox">
+      <input id="file" type="file" name="file" required accept="{{ accepted|join(',') }}" data-max-mb="{{ max_mb }}">
+      <div class="filebox-empty" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+        <span><u>Choose a file</u><span class="can-drop"> or drop it here</span></span>
+        <span class="small muted">PDF, pictures, text{% if has_office %}, Word, Excel or PowerPoint{% endif %}</span>
+      </div>
+      <div class="filebox-file" hidden>
+        <span class="filebox-type" aria-hidden="true"></span>
+        <div class="filebox-name"><strong></strong><div class="size-hint small muted" aria-live="polite"></div></div>
+        <button type="button" class="sm secondary" id="file-remove">Remove</button>
+      </div>
+    </div>
 
     <div class="row">
       <div>
@@ -60,7 +73,115 @@
       <label><input type="checkbox" name="landscape" value="1"> Landscape</label>
     </div>
     <button class="primary-action" type="submit">Print</button>
+    </div>
+    <div class="flash error" id="upload-error" role="alert" style="margin:14px 0 0" hidden></div>
+    <div class="upload" id="upload" hidden>
+      <div class="upload-line"><strong id="upload-title" aria-live="polite"></strong>
+        <button type="button" class="sm secondary" id="upload-cancel">Cancel</button></div>
+      <div class="upload-bar" role="progressbar" aria-label="Upload" aria-valuemin="0" aria-valuemax="100"><div></div></div>
+      <div class="small muted" id="upload-detail"></div>
+    </div>
   </form>
+  <script>
+  // File chooser and upload progress. Without JavaScript the form still works the plain way.
+  // Waits for the page's own size check (base.html), so its handlers run first.
+  document.addEventListener('DOMContentLoaded', function () {
+    var form = document.getElementById('print-form'), input = document.getElementById('file'), box = document.getElementById('filebox');
+    var fields = form.querySelector('.print-fields'), button = form.querySelector('.primary-action');
+    var empty = box.querySelector('.filebox-empty'), card = box.querySelector('.filebox-file'), hint = box.querySelector('.size-hint');
+    var panel = document.getElementById('upload'), bar = panel.querySelector('.upload-bar'), title = document.getElementById('upload-title');
+    var detail = document.getElementById('upload-detail'), cancel = document.getElementById('upload-cancel'), error = document.getElementById('upload-error');
+    var accepted = {{ accepted|list|tojson }}, office = ['.doc', '.docx', '.odt', '.rtf', '.xls', '.xlsx', '.ods', '.csv', '.ppt', '.pptx', '.odp'];
+    if (!window.FormData || !window.DataTransfer) return;
+    box.classList.add('on');
+    if (window.matchMedia('(pointer: coarse)').matches) box.querySelector('.can-drop').hidden = true;   // phones: nothing to drop
+
+    function ext(name) { var m = /\.[^.]+$/.exec(name); return m ? m[0].toLowerCase() : ''; }
+    function mb(b) { return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
+    function fail(text) { error.textContent = text; error.hidden = !text; if (text) error.scrollIntoView({block: 'nearest'}); }
+
+    function show() {
+      var f = input.files[0], bad = f && accepted.indexOf(ext(f.name)) < 0;
+      fail('');
+      empty.hidden = !!f; card.hidden = !f;
+      box.classList.toggle('has', !!f);
+      if (f) {
+        card.querySelector('strong').textContent = card.querySelector('strong').title = f.name;
+        card.querySelector('.filebox-type').textContent = (ext(f.name).slice(1) || '?').slice(0, 4).toUpperCase();
+      }
+      if (bad) {
+        input.setCustomValidity('This type of file can’t be printed');
+        button.disabled = true;
+        hint.className = 'size-hint small too-big';
+        hint.textContent = 'This type of file can’t be printed. Choose another, or save it as PDF first.';
+      }
+      box.classList.toggle('bad', !!f && !input.validity.valid);
+    }
+    input.addEventListener('change', show);
+    document.getElementById('file-remove').addEventListener('click', function () {
+      input.value = ''; input.dispatchEvent(new Event('change')); input.focus();
+    });
+    if (input.files.length) input.dispatchEvent(new Event('change'));      // kept by the browser after going back
+
+    // Drop anywhere on the page: missing the box would otherwise open the file in the browser.
+    var depth = 0;
+    function files(e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') >= 0; }
+    window.addEventListener('dragenter', function (e) { if (files(e)) { depth++; box.classList.toggle('over', panel.hidden); } });
+    window.addEventListener('dragleave', function (e) { if (files(e) && --depth <= 0) { depth = 0; box.classList.remove('over'); } });
+    window.addEventListener('dragover', function (e) { if (files(e)) e.preventDefault(); });
+    window.addEventListener('drop', function (e) {
+      if (!files(e)) return;
+      e.preventDefault(); depth = 0; box.classList.remove('over');
+      if (!panel.hidden || !e.dataTransfer.files.length) return;           // busy uploading
+      var one = new DataTransfer(); one.items.add(e.dataTransfer.files[0]);
+      input.files = one.files; input.dispatchEvent(new Event('change'));
+      if (e.dataTransfer.files.length > 1) fail('One file at a time: only “' + input.files[0].name + '” was added.');
+    });
+
+    form.addEventListener('submit', function (e) {
+      if (!input.files.length) return;
+      e.preventDefault();
+      var f = input.files[0], xhr = new XMLHttpRequest(), started = Date.now(), data = new FormData(form);
+      fail('');
+      function progress(done) {
+        var p = Math.min(100, Math.floor(done / f.size * 100)) || 0, secs = (Date.now() - started) / 1000;
+        var left = done > 0 && secs > 2 ? Math.round((f.size - done) / (done / secs)) : 0;
+        bar.firstElementChild.style.width = p + '%';
+        bar.setAttribute('aria-valuenow', p);
+        detail.textContent = p + '% · ' + mb(Math.min(done, f.size)) + ' of ' + mb(f.size) +
+          (left > 2 ? ' · about ' + (left < 90 ? left + ' s' : Math.round(left / 60) + ' min') + ' left' : '');
+      }
+      function stop(text) {
+        panel.hidden = true; panel.classList.remove('working'); button.hidden = false; fields.inert = false;
+        fail(text);
+      }
+      fields.inert = true; button.hidden = true; panel.hidden = false; cancel.hidden = false;
+      title.textContent = 'Uploading ' + f.name;
+      progress(0);
+      xhr.upload.onprogress = function (ev) { if (ev.lengthComputable) progress(ev.loaded / ev.total * f.size); };
+      xhr.upload.onload = function () {
+        // Everything has arrived, so it can't be canceled from here any more.
+        cancel.hidden = true; panel.classList.add('working'); bar.removeAttribute('aria-valuenow');
+        bar.firstElementChild.style.width = '';
+        title.textContent = office.indexOf(ext(f.name)) >= 0 ? 'Converting and sending to the printer…' : 'Sending to the printer…';
+        detail.textContent = 'Uploaded ' + mb(f.size) + '.';
+      };
+      xhr.onload = function () {
+        var r = null;
+        try { r = JSON.parse(xhr.responseText); } catch (err) {}
+        if (r && r.ok) { title.textContent = 'Sent'; location.replace(r.next); return; }
+        stop(r && r.error ? r.error : xhr.status === 400 ? 'This page was open too long. Reload it and try again.'
+                                    : 'Something went wrong on the hub (error ' + xhr.status + '). Try again.');
+      };
+      xhr.onerror = function () { stop('The upload was interrupted. Check your connection, then try again or choose the file again.'); };
+      xhr.onabort = function () { stop(''); };
+      cancel.onclick = function () { xhr.abort(); };
+      xhr.open('POST', form.action);
+      xhr.setRequestHeader('X-Upload', '1');
+      xhr.send(data);
+    });
+  });
+  </script>
   {% endif %}
 </div>
 
