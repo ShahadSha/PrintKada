@@ -44,8 +44,8 @@ On the **Print** page:
   paper. They're drawn in your browser, so the hub has nothing to do until you press *Print* (only Word, Excel, PowerPoint,
   text and TIFF files are converted on the hub first).
 - **Choose pages by clicking them**, or type a range like `1-3,5`.
-- **The settings you know from other print dialogs**: several pages per sheet, booklets, fit / actual size / fill / custom %,
-  orientation, both sides, page order, and the paper sizes, paper types, trays and qualities of the chosen printer. They come
+- **The settings you know from other print dialogs**: several pages per sheet, booklets, mini books, fit / actual size / fill /
+  custom %, orientation, both sides, page order, and the paper sizes, paper types, trays and qualities of the chosen printer. They come
   from its driver, so every printer shows its own.
 - **Both sides on printers that can't turn the paper**: the hub prints the fronts, tells you how to put the stack back, and
   prints the backs. See [Booklets and printing on both sides](#booklets-and-printing-on-both-sides).
@@ -262,7 +262,11 @@ wrongly with `everywhere` (bad margins, a missing feature you need).
 
 On the **Print** page, *Layout* → **Booklet** puts two pages side by side, in the right order to fold the stack in the middle.
 *All sheets together* suits a thin booklet you staple. For something thicker, choose *Bundles of 4 sheets*, fold each bundle
-on its own, and sew or glue them together. If your paper is A4, the booklet is A5.
+on its own, and sew or glue them together. If your paper is A4, the booklet is A5. If text gets too close to the middle, choose
+*Extra space at the fold*.
+
+*Layout* → **Mini book** puts 8 pages on one side of one sheet. After folding and a single cut it's a small book (A7 from A4
+paper), with no back sides to print. The page shows how to fold it.
 
 Printers that can print on both sides do it by themselves. For the others, *Both sides* and *Booklet* work by hand:
 

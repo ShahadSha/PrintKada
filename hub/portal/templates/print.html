@@ -42,6 +42,19 @@
           <button type="button" class="sm secondary" data-pick="even">Even</button></div>
         <div class="preview-pages" id="preview-pages"></div>
       </div>
+      <div class="upload fold-help" id="fold-help" hidden>
+        <strong>How to fold the mini book</strong>
+        <svg viewBox="0 0 208 148" role="img" aria-label="A sheet with 8 parts: folds between them, and a cut in the middle of the long fold">
+          <rect x="4" y="4" width="200" height="140" rx="2" fill="#fff" stroke="#94a3b8"/>
+          <path d="M54 4v140M104 4v140M154 4v140M4 74h50M154 74h50" stroke="#64748b" stroke-dasharray="5 4" fill="none"/>
+          <path d="M54 74h100" stroke="#dc2626" stroke-width="3"/><text x="104" y="68" text-anchor="middle" fill="#dc2626" font-size="12" font-weight="700" stroke="#fff" stroke-width="4" paint-order="stroke">cut here</text></svg>
+        <ol>
+          <li>Fold the sheet into 8 equal parts, then open it again.</li>
+          <li>Fold it in half, short edges together. Cut along the middle crease, from the fold to the next crease.</li>
+          <li>Open it and fold it in half the long way, with the pages outside.</li>
+          <li>Push the two ends together until the cut opens and the pages form a cross. Fold them around, with page 1 in front.</li>
+        </ol>
+      </div>
     </div>
 
     <div class="print-set">
@@ -72,12 +85,19 @@
           <option value="1">1 page per sheet</option>
           {% for n in (2, 4, 6, 9, 16) %}<option value="{{ n }}">{{ n }} pages per sheet</option>{% endfor %}
           <option value="booklet" data-js hidden disabled>Booklet, to fold in the middle</option>
+          <option value="mini" data-js hidden disabled>Mini book, folded from one sheet</option>
         </select>
         <div data-row data-js hidden>
           <label for="bundle">Fold</label>
           <select id="bundle" name="bundle">
             <option value="0">All sheets together (staple it)</option>
             {% for n in (1, 2, 3, 4, 5, 6, 8) %}<option value="{{ n }}">Bundles of {{ n }} sheet{{ 's' if n > 1 }} (to sew or glue)</option>{% endfor %}
+          </select></div>
+        <div data-row data-js hidden>
+          <label for="space">Extra space at the fold</label>
+          <select id="space" name="space">
+            <option value="0">None</option>
+            {% for n in (3, 5, 8, 10, 15) %}<option value="{{ n }}">{{ n }} mm on each page</option>{% endfor %}
           </select></div>
         <div data-row>
           <label for="sides">Sides</label>

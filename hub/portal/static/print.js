@@ -27,6 +27,7 @@
   let chosen = new Set();        // page numbers to print
   let mode = 'pages';            // or 'sheets'
   let tiles = [], sides = [];
+  let justPrinted = false;       // a mini book: how to fold it is still needed on the next page
 
   const ext = name => (/\.[^.]+$/.exec(name) || [''])[0].toLowerCase();
   const mb = b => b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
@@ -68,14 +69,27 @@
         const part = pages.slice(i, i + each);
         while (part.length % 4) part.push(0);                          // blank pages at the end
         for (let k = 0; k < part.length / 2; k++) {
-          const f = face(!wide), a = inside(f), middle = f.w / 2, side = Math.max(f.edges[0], f.edges[2]);
+          const f = face(!wide), a = inside(f), middle = f.w / 2, side = Math.max(f.edges[0], f.edges[2]), room = middle - side - set.space;
           const pair = [part[k], part[part.length - 1 - k]];           // fronts: first page on the right
           if ((k % 2 === 0) !== set.rtl) pair.reverse();
           pair.forEach((n, right) => {
-            if (n) place(f, n, {x: right ? middle : side, y: a.y, w: middle - side, h: a.h}, 'fit', false);
+            if (n) place(f, n, {x: right ? middle + set.space : side, y: a.y, w: room, h: a.h}, 'fit', false);
           });
           sides.push(f);
         }
+      }
+    } else if (set.mini) {
+      /* One side of one sheet, folded into a book of 8. The upper row stands on its head:  7 6 5 4
+         Every page has the same room, so the folds stay in the middle of the gaps.         8 1 2 3 */
+      const where = [5, 6, 7, 3, 2, 1, 0, 4];                          // place of page 1, 2, …, counted from the upper left
+      for (let i = 0; i < pages.length; i += 8) {
+        const f = face(!wide), [l, t, r, b] = f.edges, cw = f.w / 4, ch = f.h / 2, gx = Math.max(l, r), gy = Math.max(t, b);
+        pages.slice(i, i + 8).forEach((n, k) => {
+          const row = where[k] >> 2, col = set.rtl ? 3 - where[k] % 4 : where[k] % 4;
+          place(f, n, {x: col * cw + gx, y: row * ch + gy, w: cw - 2 * gx, h: ch - 2 * gy}, 'fit', false);
+          if (!row) f.pages[f.pages.length - 1].turn = 2;
+        });
+        sides.push(f);
       }
     } else if (set.each === 1) {
       pages.forEach(n => {
@@ -117,10 +131,11 @@
 
   function settings() {
     const paper = printer.papers.find(p => p.id === fields.paper.value) || printer.papers[0];
-    const booklet = fields.layout.value === 'booklet', both = booklet || fields.sides.value !== 'one-sided';
+    const booklet = fields.layout.value === 'booklet', mini = fields.layout.value === 'mini';
+    const both = booklet || (!mini && fields.sides.value !== 'one-sided');
     return {
       paper, w: paper.w, h: paper.h, edges: printer.borderless && fields.borderless.checked ? [0, 0, 0, 0] : paper.edges,
-      booklet, each: booklet ? 2 : +fields.layout.value, bundle: +fields.bundle.value, both,
+      booklet, mini, each: booklet ? 2 : mini ? 8 : +fields.layout.value, bundle: +fields.bundle.value, space: +fields.space.value * 72 / 25.4, both,
       edge: booklet || fields.sides.value === 'two-sided-short-edge' ? 'short' : 'long', byHand: both && !printer.duplex,
       scale: fields.scale.value, percent: Math.max(10, Math.min(400, +fields.percent.value || 100)), orient: fields.orient.value,
       down: fields.order.value === 'down', rtl: fields.rtl.checked, lines: fields.lines.checked, reverse: fields.reverse.checked,
@@ -354,6 +369,7 @@
       else if (set.byHand && sides.length > 1) about = 'This printer prints one side at a time. The hub prints the fronts, then tells you how to put the paper back for the backs.';
       if (pages.length && set.booklet && !set.bundle && sides.length > 24)
         about += (about ? ' ' : '') + sides.length / 2 + ' sheets folded together get thick. Bundles of 4 fold better.';
+      if (set.mini && sides.length > 1) about = 'A mini book holds 8 pages, so this makes ' + sides.length + ' of them, one per sheet.';
     } else about = 'This printer has no driver on the hub, so it gets the file unchanged: page choice and layout don’t apply.';
     $('preview-title').textContent = text;
     note.textContent = about; note.hidden = !about;
@@ -435,11 +451,13 @@
     if (first && !doc) button.disabled = false; else update();
   }
   function controls() {                              // only show what makes sense together
-    const layout = fields.layout.value, one = layout === '1', show = (name, on) => { fields[name].closest('[data-row]').hidden = !on; };
+    const layout = fields.layout.value, one = layout === '1', folded = layout === 'booklet' || layout === 'mini';
+    const show = (name, on) => { fields[name].closest('[data-row]').hidden = !on; };
     show('percent', one && fields.scale.value === 'custom');
-    show('scale', one); show('orient', layout !== 'booklet'); show('sides', layout !== 'booklet');
-    show('order', !one && layout !== 'booklet'); show('bundle', layout === 'booklet'); show('rtl', !one); show('lines', layout !== 'booklet');
+    show('scale', one); show('orient', !folded); show('sides', !folded);
+    show('order', !one && !folded); show('bundle', layout === 'booklet'); show('space', layout === 'booklet'); show('rtl', !one); show('lines', layout !== 'booklet');
     fields.copies_order.closest('[data-row]').hidden = !(+fields.copies.value > 1);
+    $('fold-help').hidden = layout !== 'mini' && !justPrinted;
   }
   fields.printer.addEventListener('change', () => loadPrinter(false));
   form.addEventListener('change', e => {
@@ -500,7 +518,7 @@
         return fail(e.told || 'This PDF is locked with a password, so the hub can’t print it. Save a copy without the password first.');
       }
       plain = true;                                  // print it anyway, with what the print system can do itself
-      if (fields.layout.value === 'booklet') { fields.layout.value = '1'; controls(); }
+      if (!+fields.layout.value) { fields.layout.value = '1'; controls(); }
       fail('This file can’t be shown here. You can still print it.');
     } finally { grid.classList.remove('busy'); }
     update();
@@ -610,7 +628,11 @@
     return JSON.stringify({lines: set.lines, sides: part.map(s => ({turned: s.turned, over: !!over, pages: s.pages.map(p =>
       [p.n, p.turn, round(p.x), round(p.y), round(p.w), round(p.h), round(p.clip.x), round(p.clip.y), round(p.clip.w), round(p.clip.h)])}))});
   }
-  function sent(r) { kept = null; title.textContent = 'Sent'; turning = false; location.replace(r.next); }
+  function sent(r) {
+    kept = null; title.textContent = 'Sent'; turning = false;
+    try { if (fields.layout.value === 'mini') sessionStorage.setItem('print-mini', '1'); } catch (e) { /* storage switched off */ }
+    location.replace(r.next);
+  }
 
   form.addEventListener('submit', e => {
     if (!input.files.length) return;
@@ -649,6 +671,7 @@
   // ------------------------------------------------------------- start ---
   box.classList.add('on');
   if (finger) { box.querySelector('.can-drop').hidden = true; $('preview-verb').textContent = 'Tap'; }   // phones: nothing to drop
+  try { justPrinted = !!sessionStorage.getItem('print-mini'); sessionStorage.removeItem('print-mini'); } catch (e) { /* storage switched off */ }
   loadPrinter(true);
   if (input.files.length) input.dispatchEvent(new Event('change'));      // kept by the browser after going back
 })();

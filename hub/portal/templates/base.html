@@ -191,6 +191,7 @@
       .filebox-file { gap:10px; padding:12px; } .filebox-type { width:38px; height:38px; }
       header .wrap { gap:8px 13px; font-size:14px; } header .brand { font-size:15px; gap:7px; }
     }
+    @media (max-width:360px) { .preview .upload-line { flex-wrap:wrap; } .preview .upload-line strong { flex:1 1 100%; } }
     @media (pointer:coarse) {         /* fingers: larger targets, and no zooming in when a field is tapped (iPhone, below 16px) */
       input:not([type=checkbox]):not([type=radio]), select, textarea { font-size:16px !important; }
       button.sm, .seg button { min-height:40px; padding-left:14px; padding-right:14px; }
@@ -198,7 +199,8 @@
       .checks { row-gap:2px; } .checks label { min-height:36px; } .checks input { width:20px; height:20px; flex:none; }
       .more summary { padding:10px 0; } .sheet-zoom { width:44px; height:40px; } .sheet input { width:24px; height:24px; }
     }
-    .turn ol { margin:8px 0 12px; padding-left:22px; } .turn li { margin:3px 0; }
+    .turn ol, .fold-help ol { margin:8px 0 12px; padding-left:22px; } .turn li, .fold-help li { margin:3px 0; }
+    .fold-help svg { display:block; width:min(100%,230px); margin:10px 0; } .fold-help ol { margin-bottom:0; }
     .size-hint { margin-top:4px; min-height:1.2em; }
     .size-hint.too-big { color:var(--err); font-weight:600; }
     button:disabled { opacity:.45; cursor:not-allowed; }
