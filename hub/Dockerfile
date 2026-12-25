@@ -23,6 +23,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         python3 python3-flask python3-cups python3-requests gunicorn \
         # scan viewer: rotate PDF pages without re-encoding, render/rotate images
         qpdf python3-pil \
+        # Print page: puts pages on sheets
+        python3-pikepdf \
         # needed by many vendor installers
         ca-certificates curl wget file procps psmisc lsb-base \
     && if [ "$INSTALL_OFFICE" = "true" ]; then \
@@ -36,6 +38,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY hub/cupsd.conf /etc/cups/cupsd.conf
 RUN sed -i 's/^#\?\s*SystemGroup.*/SystemGroup lpadmin root/' /etc/cups/cups-files.conf \
     && cp -a /etc/cups /opt/cups-defaults
+
+# PDF.js draws the preview on the Print page, in the browser. Served by the hub itself, so it works without internet.
+ARG PDFJS_VERSION=6.5.438
+ARG PDFJS_SHA256=7461aefcd27c4ef0dd76f9ca5760f09466eb6b3f934432670c12132e7b3d6faa
+RUN curl -fsSL "https://registry.npmjs.org/pdfjs-dist/-/pdfjs-dist-${PDFJS_VERSION}.tgz" -o /tmp/pdfjs.tgz \
+    && echo "${PDFJS_SHA256}  /tmp/pdfjs.tgz" | sha256sum -c - \
+    && mkdir -p /tmp/pdfjs /opt/portal/static/pdfjs/build \
+    && tar -xzf /tmp/pdfjs.tgz -C /tmp/pdfjs --strip-components=1 \
+    && cp /tmp/pdfjs/legacy/build/pdf.min.mjs /tmp/pdfjs/legacy/build/pdf.worker.min.mjs /opt/portal/static/pdfjs/build/ \
+    && cp -r /tmp/pdfjs/cmaps /tmp/pdfjs/standard_fonts /tmp/pdfjs/wasm /tmp/pdfjs/iccs /tmp/pdfjs/LICENSE /opt/portal/static/pdfjs/ \
+    && chmod -R a+rX /opt/portal/static/pdfjs && rm -rf /tmp/pdfjs /tmp/pdfjs.tgz
 
 COPY shared/hub-driver /usr/local/bin/hub-driver
 COPY hub/entrypoint.sh /entrypoint.sh

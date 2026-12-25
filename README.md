@@ -40,9 +40,15 @@ New to printer and scanner jargon (ADF, IPP, eSCL, PPD…)? See [Help: terms exp
 
 On the **Print** page:
 
-- **Preview before printing**: press *Preview* to see every sheet the way it will come out: the printer's own paper size,
-  with *Fit to page*, *Landscape*, the page range and black & white applied. It updates when you change a setting, shows how
-  many sheets it will take, and *Print* then doesn't upload the file again. Click a page to enlarge it.
+- **Preview before printing**: the pages appear as soon as you choose a file, the way they will come out on that printer's
+  paper. They're drawn in your browser, so the hub has nothing to do until you press *Print* (only Word, Excel, PowerPoint,
+  text and TIFF files are converted on the hub first).
+- **Choose pages by clicking them**, or type a range like `1-3,5`.
+- **The settings you know from other print dialogs**: several pages per sheet, booklets, fit / actual size / fill / custom %,
+  orientation, both sides, page order, and the paper sizes, paper types, trays and qualities of the chosen printer. They come
+  from its driver, so every printer shows its own.
+- **Both sides on printers that can't turn the paper**: the hub prints the fronts, tells you how to put the stack back, and
+  prints the backs. See [Booklets and printing on both sides](#booklets-and-printing-on-both-sides).
 - **Easier uploads**: drop a file anywhere on the page, see the upload progress, and cancel it. If something goes wrong, your
   file and settings stay filled in.
 
@@ -100,6 +106,8 @@ PrintScan Hub mostly wires together existing open-source projects. Many thanks t
 | [SANE](http://www.sane-project.org/) + [sane-airscan](https://github.com/alexpevzner/sane-airscan) | Talking to scanners; driver-free network scanning over eSCL/WSD |
 | [Flask](https://flask.palletsprojects.com/), [gunicorn](https://gunicorn.org/), [pycups](https://github.com/OpenPrinting/pycups) | The hub's web portal and its connection to CUPS |
 | [LibreOffice](https://www.libreoffice.org/) | Printing Word/Excel/PowerPoint files (converted to PDF) |
+| [PDF.js](https://mozilla.github.io/pdf.js/) | Draws the preview on the Print page, in the browser |
+| [pikepdf](https://github.com/pikepdf/pikepdf) and [qpdf](https://qpdf.sourceforge.io/) | Put the pages on sheets as the preview shows them |
 | [Avahi](https://avahi.org/) | Bonjour/mDNS so printers and scanners can be discovered |
 | [vsftpd](https://security.appspot.com/vsftpd.html), [Samba](https://www.samba.org/) | The scan inbox (Scan to FTP / network folder) |
 | [Debian](https://www.debian.org/), [Alpine Linux](https://alpinelinux.org/), [Docker Compose](https://docs.docker.com/compose/) | Base images and running everything together |
@@ -249,6 +257,24 @@ Avahi, so the printer scan only finds the printer's `lpd://` address. Either:
 
 **Use a vendor driver instead** for an older printer, a non-IPP connection, or a printer that prints
 wrongly with `everywhere` (bad margins, a missing feature you need).
+
+### Booklets and printing on both sides
+
+On the **Print** page, *Layout* → **Booklet** puts two pages side by side, in the right order to fold the stack in the middle.
+*All sheets together* suits a thin booklet you staple. For something thicker, choose *Bundles of 4 sheets*, fold each bundle
+on its own, and sew or glue them together. If your paper is A4, the booklet is A5.
+
+Printers that can print on both sides do it by themselves. For the others, *Both sides* and *Booklet* work by hand:
+
+1. Press **Print**. The hub prints the fronts.
+2. When all sheets are out, turn the whole stack over like the page of a book, and put it back with the same edge going in first.
+3. Press **Print the backs**.
+
+Printers stack paper differently, so try it with 3 or 4 pages first. If the backs land on the wrong sheets or upside down, tick
+*Print the backs in the opposite order* or *Turn the backs upside down* next time. Your browser remembers it for that printer.
+
+For real bookbinding (sewing marks, cutting lines, sheets folded more than once), prepare the PDF with
+[bookbinder-js](https://momijizukamori.github.io/bookbinder-js/) and print the result here with *Size on paper* → *Actual size*.
 
 ### Keeping inkjet nozzles from clogging
 
@@ -621,8 +647,8 @@ nozzle care schedules.
 - The scan app only listens inside the host (or the containers' private network on Docker Desktop);
   everyone goes through the portal, which enforces private scans.
 - Account passwords are stored hashed in `data/portal/portal.db`.
-- A file opened in the print preview stays on the hub until you print it, remove it or leave the page, and never longer
-  than about 35 minutes. Only the browser that uploaded it can see it.
+- Files are sent to the hub only when you press *Print*, except the ones it has to convert for the preview. They are deleted
+  right after printing, or after about 35 minutes at most, and only the browser that sent them can open them.
 - Don't expose ports 80/631 (or the inbox's FTP ports) to the internet.
 - To shrink the image by ~400 MB, set `INSTALL_OFFICE=false` in `.env` and rebuild.
   Office files then have to be saved as PDF before uploading.

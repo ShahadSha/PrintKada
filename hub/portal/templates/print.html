@@ -14,72 +14,122 @@
   <form method="post" action="{{ url_for('print_file') }}" enctype="multipart/form-data" id="print-form" data-busy="Sending to printer…">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
     <div class="print-fields">
-    <label for="file">File <span class="pill" style="font-weight:500">max {{ max_mb }} MB</span></label>
-    <div class="filebox" id="filebox">
-      <input id="file" type="file" name="file" required accept="{{ accepted|join(',') }}" data-max-mb="{{ max_mb }}">
-      <div class="filebox-empty" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
-        <span><u>Choose a file</u><span class="can-drop"> or drop it here</span></span>
-        <span class="small muted">PDF, pictures, text{% if has_office %}, Word, Excel or PowerPoint{% endif %}</span>
+    <div class="print-doc">
+      <label for="file">File <span class="pill" style="font-weight:500">max {{ max_mb }} MB</span></label>
+      <div class="filebox" id="filebox">
+        <input id="file" type="file" name="file" required accept="{{ accepted|join(',') }}" data-max-mb="{{ max_mb }}">
+        <div class="filebox-empty" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+          <span><u>Choose a file</u><span class="can-drop"> or drop it here</span></span>
+          <span class="small muted">PDF, pictures, text{% if has_office %}, Word, Excel or PowerPoint{% endif %}</span>
+        </div>
+        <div class="filebox-file" hidden>
+          <span class="filebox-type" aria-hidden="true"></span>
+          <div class="filebox-name"><strong></strong><div class="size-hint small muted" aria-live="polite"></div></div>
+          <button type="button" class="sm secondary" id="file-remove">Remove</button>
+        </div>
       </div>
-      <div class="filebox-file" hidden>
-        <span class="filebox-type" aria-hidden="true"></span>
-        <div class="filebox-name"><strong></strong><div class="size-hint small muted" aria-live="polite"></div></div>
-        <button type="button" class="sm secondary" id="file-remove">Remove</button>
+      <div class="preview" id="preview" hidden>
+        <div class="upload-line"><strong id="preview-title" aria-live="polite"></strong>
+          <span class="seg" id="preview-view" role="group" hidden>
+            <button type="button" data-view="pages">Pages</button><button type="button" data-view="sheets">Sheets</button></span></div>
+        <div class="preview-note small" id="preview-note" role="status" hidden></div>
+        <div class="preview-pick small muted" id="preview-pick" hidden><span>Click a page to print it or leave it out:</span>
+          <button type="button" class="sm secondary" data-pick="all">All</button>
+          <button type="button" class="sm secondary" data-pick="none">None</button>
+          <button type="button" class="sm secondary" data-pick="odd">Odd</button>
+          <button type="button" class="sm secondary" data-pick="even">Even</button></div>
+        <div class="preview-pages" id="preview-pages"></div>
       </div>
     </div>
 
-    <div class="row">
-      <div>
-        <label for="printer">Printer</label>
-        <select id="printer" name="printer" required>
-          {% for p in printers %}
-            <option value="{{ p.name }}" {% if p.default %}selected{% endif %}>{{ p.info }}{% if p.location %} ({{ p.location }}){% endif %}{% if p.state == 'stopped' %} [stopped]{% endif %}</option>
-          {% endfor %}
-        </select>
+    <div class="print-set">
+      <label for="printer">Printer</label>
+      <select id="printer" name="printer" required>
+        {% for p in printers %}
+          <option value="{{ p.name }}" {% if p.default %}selected{% endif %}>{{ p.info }}{% if p.location %} ({{ p.location }}){% endif %}{% if p.state == 'stopped' %} [stopped]{% endif %}</option>
+        {% endfor %}
+      </select>
+      <div class="pair">
+        <div><label for="copies">Copies</label>
+          <input id="copies" type="number" name="copies" value="1" min="1" max="99"></div>
+        <div><label for="color">Color</label>
+          <select id="color" name="color">
+            <option value="">Printer default</option>
+            <option value="color">Color</option>
+            <option value="monochrome">Black &amp; white</option>
+          </select></div>
       </div>
-      <div>
-        <label for="copies">Copies</label>
-        <input id="copies" type="number" name="copies" value="1" min="1" max="99">
-      </div>
-      <div>
-        <label for="sides">Sides</label>
-        <select id="sides" name="sides">
-          <option value="one-sided">One-sided</option>
-          <option value="two-sided-long-edge">Two-sided (long edge)</option>
-          <option value="two-sided-short-edge">Two-sided (short edge)</option>
-        </select>
-      </div>
-      <div>
-        <label for="color">Color</label>
-        <select id="color" name="color">
-          <option value="">Printer default</option>
-          <option value="color">Color</option>
-          <option value="monochrome">Black &amp; white</option>
-        </select>
-      </div>
-      <div>
+      <div data-layout>
         <label for="pages">Pages</label>
-        <input id="pages" type="text" name="pages" placeholder="All (e.g. 1-3,5)">
+        <input id="pages" type="text" name="pages" placeholder="All (e.g. 1-3,5)" autocomplete="off">
+        <div data-js hidden>
+          <label for="paper">Paper size</label>
+          <select id="paper" name="paper"></select></div>
+        <label for="layout">Layout</label>
+        <select id="layout" name="layout">
+          <option value="1">1 page per sheet</option>
+          {% for n in (2, 4, 6, 9, 16) %}<option value="{{ n }}">{{ n }} pages per sheet</option>{% endfor %}
+          <option value="booklet" data-js hidden disabled>Booklet, to fold in the middle</option>
+        </select>
+        <div data-row data-js hidden>
+          <label for="bundle">Fold</label>
+          <select id="bundle" name="bundle">
+            <option value="0">All sheets together (staple it)</option>
+            {% for n in (1, 2, 3, 4, 5, 6, 8) %}<option value="{{ n }}">Bundles of {{ n }} sheet{{ 's' if n > 1 }} (to sew or glue)</option>{% endfor %}
+          </select></div>
+        <div data-row>
+          <label for="sides">Sides</label>
+          <select id="sides" name="sides">
+            <option value="one-sided">One side</option>
+            <option value="two-sided-long-edge">Both sides, flip on long edge</option>
+            <option value="two-sided-short-edge">Both sides, flip on short edge</option>
+          </select></div>
       </div>
-      <div>
+      <details class="more"><summary>More options</summary>
+        <div data-layout>
+          <div data-row><label for="scale">Size on paper</label>
+            <select id="scale" name="scale">
+              <option value="fit">Fit to paper</option>
+              <option value="shrink" data-js hidden disabled>Shrink only if too big</option>
+              <option value="actual">Actual size</option>
+              <option value="fill" data-js hidden disabled>Fill the paper (cuts off edges)</option>
+              <option value="custom" data-js hidden disabled>Custom</option>
+            </select></div>
+          <div data-row data-js hidden><label for="percent">Size in %</label>
+            <input id="percent" type="number" name="percent" value="100" min="10" max="400"></div>
+          <div data-row><label for="orient">Orientation</label>
+            <select id="orient" name="orient">
+              <option value="auto">Automatic</option>
+              <option value="portrait" data-js hidden disabled>Portrait</option>
+              <option value="landscape">Landscape</option>
+            </select></div>
+          <div data-row data-js hidden><label for="order">Page order on a sheet</label>
+            <select id="order" name="order">
+              <option value="across">Across, then down</option>
+              <option value="down">Down, then across</option>
+            </select></div>
+        </div>
+        <div data-js hidden>
+          <div><label for="type">Paper type</label><select id="type" name="type"></select></div>
+          <div><label for="quality">Quality</label><select id="quality" name="quality"></select></div>
+          <div><label for="tray">Paper tray</label><select id="tray" name="tray"></select></div>
+          <div data-row hidden><label for="copies_order">Copies come out as</label>
+            <select id="copies_order" name="copies_order">
+              <option value="sets">Complete sets (1,2,3, 1,2,3)</option>
+              <option value="pages">Page by page (1,1, 2,2, 3,3)</option>
+            </select></div>
+          <div class="checks">
+            <label><input type="checkbox" name="borderless" value="1"> No white border</label>
+            <label data-row><input type="checkbox" name="lines" value="1"> Line around each page</label>
+            <label><input type="checkbox" name="reverse" value="1"> Last page first</label>
+            <label data-row><input type="checkbox" name="rtl" value="1"> Right to left (Arabic, Hebrew, Japanese)</label>
+          </div>
+        </div>
         <label for="user">Your name <span class="muted">(optional)</span></label>
         <input id="user" type="text" name="user" maxlength="64" placeholder="shown in the queue">
-      </div>
-    </div>
-    <div class="checks">
-      <label><input type="checkbox" name="fit" value="1" checked> Fit to page</label>
-      <label><input type="checkbox" name="landscape" value="1"> Landscape</label>
-    </div>
-    <div class="preview" id="preview" hidden>
-      <div class="upload-line"><strong id="preview-title" aria-live="polite"></strong>
-        <button type="button" class="sm secondary" id="preview-close">Close preview</button></div>
-      <div class="preview-note small" id="preview-note" role="status" hidden></div>
-      <div class="preview-pages" id="preview-pages"></div>
-    </div>
-    <div class="print-actions">
-      <button class="secondary" type="button" id="preview-open" hidden>Preview</button>
+      </details>
       <button class="primary-action" type="submit">Print</button>
     </div>
     </div>
@@ -90,251 +140,33 @@
       <div class="upload-bar" role="progressbar" aria-label="Upload" aria-valuemin="0" aria-valuemax="100"><div></div></div>
       <div class="small muted" id="upload-detail"></div>
     </div>
+    <div class="upload turn" id="turn" role="status" hidden>
+      <strong>The fronts are on their way. Now the backs:</strong>
+      <ol>
+        <li>Wait until <span id="turn-count"></span> have come out.</li>
+        <li>Turn the whole stack over, like turning a page in a book.</li>
+        <li>Put it back into the printer with the same edge going in first.</li>
+      </ol>
+      <div class="checks">
+        <label><input type="checkbox" id="turn-order"> Print the backs in the opposite order</label>
+        <label><input type="checkbox" id="turn-over"> Turn the backs upside down</label>
+      </div>
+      <p class="small muted">Printers stack paper in different ways, so try it with a short document first. If the backs land on the wrong
+        sheets or upside down, tick the matching box next time. This browser remembers it for this printer.</p>
+      <div class="actions"><button type="button" id="turn-go">Print the backs</button>
+        <button type="button" class="secondary" id="turn-stop">Stop here</button></div>
+    </div>
   </form>
-  <dialog class="sheet-view" id="sheet-view" aria-label="Page preview">
+  <dialog class="sheet-view" id="sheet-view" aria-label="Enlarged page">
     <div class="upload-line"><strong></strong>
       <span><button type="button" class="sm secondary" id="sheet-prev">Previous</button>
         <button type="button" class="sm secondary" id="sheet-next">Next</button>
         <button type="button" class="sm" id="sheet-close">Close</button></span></div>
-    <img alt="">
+    <canvas></canvas>
   </dialog>
-  <script>
-  // File chooser, preview and upload progress. Without JavaScript the form still works the plain way.
-  // Waits for the page's own size check (base.html), so its handlers run first.
-  document.addEventListener('DOMContentLoaded', function () {
-    var form = document.getElementById('print-form'), input = document.getElementById('file'), box = document.getElementById('filebox');
-    var fields = form.querySelector('.print-fields'), button = form.querySelector('.primary-action');
-    var empty = box.querySelector('.filebox-empty'), card = box.querySelector('.filebox-file'), hint = box.querySelector('.size-hint');
-    var panel = document.getElementById('upload'), bar = panel.querySelector('.upload-bar'), title = document.getElementById('upload-title');
-    var detail = document.getElementById('upload-detail'), cancel = document.getElementById('upload-cancel'), error = document.getElementById('upload-error');
-    var preview = document.getElementById('preview'), open = document.getElementById('preview-open'), actions = form.querySelector('.print-actions');
-    var kept = null;                                       // id of the file the hub kept from the preview
-    var accepted = {{ accepted|list|tojson }}, office = ['.doc', '.docx', '.odt', '.rtf', '.xls', '.xlsx', '.ods', '.csv', '.ppt', '.pptx', '.odp'];
-    if (!window.FormData || !window.DataTransfer) return;
-    box.classList.add('on');
-    if (window.matchMedia('(pointer: coarse)').matches) box.querySelector('.can-drop').hidden = true;   // phones: nothing to drop
-
-    function ext(name) { var m = /\.[^.]+$/.exec(name); return m ? m[0].toLowerCase() : ''; }
-    function mb(b) { return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
-    function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
-    function fail(text) { error.textContent = text; error.hidden = !text; if (text) error.scrollIntoView({block: 'nearest'}); }
-
-    function show() {
-      var f = input.files[0], bad = f && accepted.indexOf(ext(f.name)) < 0;
-      fail(''); forget(); closePreview();
-      open.disabled = false;
-      empty.hidden = !!f; card.hidden = !f;
-      box.classList.toggle('has', !!f);
-      if (f) {
-        card.querySelector('strong').textContent = card.querySelector('strong').title = f.name;
-        card.querySelector('.filebox-type').textContent = (ext(f.name).slice(1) || '?').slice(0, 4).toUpperCase();
-      }
-      if (bad) {
-        input.setCustomValidity('This type of file can’t be printed');
-        button.disabled = open.disabled = true;
-        hint.className = 'size-hint small too-big';
-        hint.textContent = 'This type of file can’t be printed. Choose another, or save it as PDF first.';
-      }
-      box.classList.toggle('bad', !!f && !input.validity.valid);
-    }
-    input.addEventListener('change', show);
-    document.getElementById('file-remove').addEventListener('click', function () {
-      input.value = ''; input.dispatchEvent(new Event('change')); input.focus();
-    });
-
-    // Drop anywhere on the page: missing the box would otherwise open the file in the browser.
-    var depth = 0;
-    function files(e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') >= 0; }
-    window.addEventListener('dragenter', function (e) { if (files(e)) { depth++; box.classList.toggle('over', panel.hidden); } });
-    window.addEventListener('dragleave', function (e) { if (files(e) && --depth <= 0) { depth = 0; box.classList.remove('over'); } });
-    window.addEventListener('dragover', function (e) { if (files(e)) e.preventDefault(); });
-    window.addEventListener('drop', function (e) {
-      if (!files(e)) return;
-      e.preventDefault(); depth = 0; box.classList.remove('over');
-      if (!panel.hidden || !e.dataTransfer.files.length) return;           // busy uploading
-      var one = new DataTransfer(); one.items.add(e.dataTransfer.files[0]);
-      input.files = one.files; input.dispatchEvent(new Event('change'));
-      if (e.dataTransfer.files.length > 1) fail('One file at a time: only “' + input.files[0].name + '” was added.');
-    });
-
-    // Sends the form and shows the progress. A file the hub still has from the preview isn't sent again.
-    function send(url, words, done) {
-      var f = input.files[0], xhr = new XMLHttpRequest(), started = Date.now(), data = new FormData(form), again = !!kept;
-      if (kept) { data.delete('file'); data.append('upload', kept); }
-      fail('');
-      function progress(sent) {
-        var p = Math.min(100, Math.floor(sent / f.size * 100)) || 0, secs = (Date.now() - started) / 1000;
-        var left = sent > 0 && secs > 2 ? Math.round((f.size - sent) / (sent / secs)) : 0;
-        bar.firstElementChild.style.width = p + '%';
-        bar.setAttribute('aria-valuenow', p);
-        detail.textContent = p + '% · ' + mb(Math.min(sent, f.size)) + ' of ' + mb(f.size) +
-          (left > 2 ? ' · about ' + (left < 90 ? left + ' s' : Math.round(left / 60) + ' min') + ' left' : '');
-      }
-      function working() {
-        panel.classList.add('working'); bar.removeAttribute('aria-valuenow');
-        bar.firstElementChild.style.width = '';
-        title.textContent = !again && office.indexOf(ext(f.name)) >= 0 ? words.convert : words.work;
-        detail.textContent = again ? '' : 'Uploaded ' + mb(f.size) + '.';
-      }
-      function stop(text) {
-        panel.hidden = true; panel.classList.remove('working'); actions.hidden = false; fields.inert = false;
-        fail(text);
-      }
-      fields.inert = true; actions.hidden = true; panel.hidden = false; panel.classList.remove('working');
-      cancel.hidden = false;
-      if (again) { working(); cancel.hidden = !words.cancel; }
-      else {
-        title.textContent = 'Uploading ' + f.name;
-        progress(0);
-        xhr.upload.onprogress = function (ev) { if (ev.lengthComputable) progress(ev.loaded / ev.total * f.size); };
-        // Everything has arrived, so printing can't be canceled from here any more.
-        xhr.upload.onload = function () { working(); cancel.hidden = !words.cancel; };
-      }
-      xhr.onload = function () {
-        var r = null;
-        try { r = JSON.parse(xhr.responseText); } catch (err) {}
-        if (r && r.expired) { kept = null; send(url, words, done); return; }        // kept too long ago: upload it again
-        if (r && r.upload) kept = r.upload;
-        if (r && r.ok) { done(r, stop); return; }
-        stop(r && r.error ? r.error : xhr.status === 400 ? 'This page was open too long. Reload it and try again.'
-                                    : 'Something went wrong on the hub (error ' + xhr.status + '). Try again.');
-      };
-      xhr.onerror = function () { stop('The upload was interrupted. Check your connection, then try again or choose the file again.'); };
-      xhr.onabort = function () { stop(''); };
-      cancel.onclick = function () { xhr.abort(); };
-      xhr.open('POST', url);
-      xhr.setRequestHeader('X-Upload', '1');
-      xhr.send(data);
-    }
-
-    form.addEventListener('submit', function (e) {
-      if (!input.files.length) return;
-      e.preventDefault();
-      send(form.action, {work: 'Sending to the printer…', convert: 'Converting and sending to the printer…'}, function (r) {
-        kept = null; title.textContent = 'Sent'; location.replace(r.next);
-      });
-    });
-
-    // Preview: the hub lays the pages out for this printer and sends a picture of each sheet.
-    var note = document.getElementById('preview-note'), pages = document.getElementById('preview-pages');
-    var view = document.getElementById('sheet-view'), big = view.querySelector('img'), shown = null, at = 0;
-    var latest = 0, timer = 0, waiting = [], loading = 0;
-    open.hidden = false;
-
-    function forget() {                                    // the hub can delete the file now
-      if (!kept) return;
-      var data = new FormData();
-      data.append('csrf', form.elements.csrf.value); data.append('upload', kept);
-      kept = null;
-      fetch({{ url_for('print_preview_discard')|tojson }}, {method: 'POST', body: data, keepalive: true}).catch(function () {});
-    }
-    function closePreview() {
-      latest++; clearTimeout(timer); shown = null; waiting = [];
-      preview.hidden = true; pages.textContent = ''; open.textContent = 'Preview';
-    }
-    function say(text) { note.textContent = text; note.hidden = !text; }
-
-    function summary() {
-      if (!shown) return;
-      var n = shown.numbers.length, copies = Math.max(1, Math.min(99, parseInt(form.elements.copies.value, 10) || 1));
-      var both = form.elements.sides.value !== 'one-sided', sheets = (both && shown.duplex ? Math.ceil(n / 2) : n) * copies;
-      document.getElementById('preview-title').textContent = plural(n, 'page') + (copies > 1 ? ' × ' + copies + ' copies' : '') +
-        ' · ' + plural(sheets, 'sheet') + (shown.paper ? ' of ' + shown.paper : '');
-      say(both && !shown.duplex ? 'This printer can’t print on both sides by itself, so it will use one side.' : '');
-    }
-
-    // Two pictures at a time, and only the ones scrolled into view: a long document shouldn't keep the hub busy.
-    function next() {
-      while (loading < 2 && waiting.length) (function (sheet) {
-        var img = sheet.querySelector('img');
-        loading++;
-        img.onload = img.onerror = function (ev) {
-          loading--; sheet.classList.remove('loading');
-          if (ev.type === 'error') sheet.classList.add('failed');
-          next();
-        };
-        img.src = sheet.dataset.src;
-      })(waiting.shift());
-    }
-    var seen = window.IntersectionObserver && new IntersectionObserver(function (list) {
-      list.forEach(function (one) {
-        if (one.isIntersecting) { seen.unobserve(one.target); waiting.push(one.target); }
-      });
-      next();
-    }, {rootMargin: '200px'});
-
-    function draw(r) {
-      shown = r; waiting = [];
-      pages.textContent = ''; pages.scrollTop = 0; pages.classList.remove('old');
-      preview.hidden = false; open.textContent = 'Update preview';
-      r.numbers.forEach(function (number, i) {
-        var sheet = document.createElement('button'), img = new Image(), label = document.createElement('span');
-        sheet.type = 'button'; sheet.className = 'sheet loading'; sheet.dataset.src = r.pages + (i + 1) + '.jpg';
-        img.alt = ''; label.textContent = 'Page ' + number;
-        sheet.append(img, label);
-        sheet.addEventListener('click', function () { zoom(i); });
-        pages.append(sheet);
-        if (seen) seen.observe(sheet); else waiting.push(sheet);
-      });
-      summary(); next();
-    }
-
-    function openPreview() {
-      if (!input.files.length || !input.validity.valid) { input.reportValidity(); return; }
-      clearTimeout(timer); latest++;
-      send({{ url_for('print_preview')|tojson }}, {work: 'Making the preview…', convert: 'Converting and making the preview…', cancel: true},
-        function (r, stop) { stop(''); draw(r); preview.scrollIntoView({block: 'nearest'}); });
-    }
-    open.addEventListener('click', openPreview);
-    document.getElementById('preview-close').addEventListener('click', function () { closePreview(); open.focus(); });
-
-    // Settings changed while the preview is open: lay it out again, quietly.
-    function refresh() {
-      if (!shown || !panel.hidden) return;
-      if (!kept) { openPreview(); return; }
-      var mine = ++latest, data = new FormData(form);
-      data.delete('file'); data.append('upload', kept);
-      pages.classList.add('old');
-      fetch({{ url_for('print_preview')|tojson }}, {method: 'POST', body: data, headers: {'X-Upload': '1'}})
-        .then(function (res) { return res.json(); })
-        .then(function (r) {
-          if (mine !== latest) return;
-          if (r.ok) draw(r);
-          else if (r.expired) { kept = null; openPreview(); }
-          else say(r.error);
-        })
-        .catch(function () { if (mine === latest) say('Couldn’t update the preview. Check your connection, then press Update preview.'); });
-    }
-    function later(ms) { return function () { clearTimeout(timer); timer = setTimeout(refresh, ms); }; }
-    ['printer', 'color', 'fit', 'landscape'].forEach(function (name) { form.elements[name].addEventListener('change', later(0)); });
-    form.elements.pages.addEventListener('input', later(600));
-    form.elements.copies.addEventListener('input', summary);
-    form.elements.sides.addEventListener('change', summary);
-
-    function zoom(i) {
-      if (!shown) return;
-      at = Math.max(0, Math.min(shown.numbers.length - 1, i));
-      var src = shown.pages + (at + 1) + '.jpg';
-      if (!view.showModal) { window.open(src + '?large=1'); return; }
-      view.querySelector('strong').textContent = 'Page ' + shown.numbers[at] + (shown.numbers.length > 1 ? ' (' + (at + 1) + ' of ' + shown.numbers.length + ')' : '');
-      big.alt = 'Page ' + shown.numbers[at]; big.src = src + '?large=1';
-      document.getElementById('sheet-prev').disabled = at === 0;
-      document.getElementById('sheet-next').disabled = at === shown.numbers.length - 1;
-      if (!view.open) view.showModal();
-    }
-    document.getElementById('sheet-prev').addEventListener('click', function () { zoom(at - 1); });
-    document.getElementById('sheet-next').addEventListener('click', function () { zoom(at + 1); });
-    document.getElementById('sheet-close').addEventListener('click', function () { view.close(); });
-    view.addEventListener('click', function (e) { if (e.target === view) view.close(); });       // outside the picture
-    view.addEventListener('close', function () { big.removeAttribute('src'); });
-    view.addEventListener('keydown', function (e) {
-      if (e.key === 'ArrowLeft') zoom(at - 1); else if (e.key === 'ArrowRight') zoom(at + 1);
-    });
-    window.addEventListener('pagehide', forget);
-
-    if (input.files.length) input.dispatchEvent(new Event('change'));      // kept by the browser after going back
-  });
-  </script>
+  <script type="application/json" id="print-config">{{ {"accepted": accepted, "settings": url_for('printer_print_settings', printer='x')[:-1],
+    "open": url_for('print_open'), "discard": url_for('print_discard'), "pdfjs": url_for('static', filename='pdfjs/')}|tojson }}</script>
+  <script src="{{ url_for('static', filename='print.js', v=script_version) }}" defer></script>
   {% endif %}
 </div>
 

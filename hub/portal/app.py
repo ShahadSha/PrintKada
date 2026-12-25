@@ -12,25 +12,27 @@ import secrets
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
-from functools import wraps
+from functools import lru_cache, wraps
 from pathlib import Path
 
 import cups
 import requests
 from flask import (Flask, Response, abort, flash, get_flashed_messages, redirect,
-                   render_template, request, session, url_for)
+                   render_template, request, send_file, session, url_for)
 from werkzeug.utils import secure_filename
 
 import care
-import preview
 import scanproxy
 import scanview
+import sheets
 import store
+import uploads
 
 ADMIN_USER = os.environ.get("ADMIN_USER", "admin")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
@@ -1026,7 +1028,7 @@ def _warm_ppds():
 
 threading.Thread(target=_warm_ppds, daemon=True).start()
 care.start(conn)
-preview.start()
+uploads.start()
 
 
 # ----------------------------------------------------------------- public ---
@@ -1061,7 +1063,8 @@ def print_page():
         printers, jobs, err = [], [], f"Cannot reach CUPS: {e}"
     return render_template("print.html", printers=printers, jobs=jobs, error=err,
                            scanners=list_scanners(),
-                           accepted=sorted(ACCEPTED), has_office=HAS_OFFICE)
+                           accepted=sorted(ACCEPTED), has_office=HAS_OFFICE,
+                           script_version=int(os.path.getmtime(os.path.join(app.static_folder, "print.js"))))
 
 
 @app.get("/scan")
@@ -1189,34 +1192,95 @@ class PrintProblem(Exception):
     """Something is wrong with the Print form or its file. The message is shown to the user."""
 
 
-def print_options():
-    """(printer, CUPS options) from the Print form."""
-    printer = request.form.get("printer", "")
+def run_sheets(*args, timeout=180):
+    """Run a command of sheets.py as its own program, without root rights."""
+    try:
+        p = uploads.run(sys.executable, "-I", sheets.__file__, *args, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise PrintProblem("Preparing the pages took too long. Try fewer pages at a time.")
+    if p.returncode:
+        error = p.stderr.decode(errors="replace")
+        print(f"[portal] sheets.py {args[0]} failed: {error[-2000:]}", flush=True)
+        told = re.search(r"^SHEETS: (.+)", error, re.M)
+        raise PrintProblem(told.group(1) if told else "The hub couldn't prepare this file for printing. Try saving it as a new PDF.")
+    return p.stdout
+
+
+@lru_cache(maxsize=64)
+def _gutenprint_margins(driver, sizes):
+    return json.loads(run_sheets("margins", driver, *sizes, timeout=20))
+
+
+def gutenprint_margins(driver, sizes):
+    try:
+        return _gutenprint_margins(driver, tuple(sizes))
+    except (PrintProblem, ValueError):
+        return {}                            # sheets.printer_options() assumes the usual 3 mm
+
+
+def print_settings(printer):
+    """What a printer offers on the Print page (sheets.printer_options), or None for a raw queue."""
     if not NAME_RE.match(printer):
         raise PrintProblem("Choose a printer.")
-    options = {}
+    offers = sheets.printer_options(printer, gutenprint_margins)
+    if offers:
+        try:
+            sides = conn().getPrinterAttributes(printer, requested_attributes=["sides-supported"]).get("sides-supported", [])
+        except (cups.IPPError, RuntimeError):
+            sides = []
+        offers["duplex"] = any(x.startswith("two-sided") for x in ([sides] if isinstance(sides, str) else sides))
+    return offers
+
+
+@app.get("/print/settings/<printer>")
+def printer_print_settings(printer):
     try:
-        copies = max(1, min(99, int(request.form.get("copies", "1"))))
+        return {"ok": True, "settings": print_settings(printer)}
+    except PrintProblem:
+        abort(404)
+
+
+def print_options(offers):
+    """CUPS options from the Print form, for the settings this printer has."""
+    form, options = request.form, {}
+    try:
+        copies = max(1, min(99, int(form.get("copies", "1"))))
     except ValueError:
         copies = 1
     if copies > 1:
         options["copies"] = str(copies)
-    sides = request.form.get("sides", "one-sided")
-    if sides in ("one-sided", "two-sided-long-edge", "two-sided-short-edge"):
-        options["sides"] = sides
-    color = request.form.get("color", "")
-    if color in ("monochrome", "color"):
-        options["print-color-mode"] = color
-    pages = request.form.get("pages", "").replace(" ", "")
+        # Whole sets one after the other, unless someone wants all first pages together.
+        options["collate"] = "false" if form.get("copies_order") == "pages" else "true"
+    if form.get("sides") in ("one-sided", "two-sided-long-edge", "two-sided-short-edge"):
+        options["sides"] = form["sides"]
+    if form.get("color") in ("monochrome", "color"):
+        options["print-color-mode"] = form["color"]
+    if offers:
+        if form.get("paper") in [p["id"] for p in offers["papers"]]:
+            options["PageSize"] = form["paper"]
+        for name in ("type", "tray", "quality"):
+            if offers[name] and form.get(name) in [c["id"] for c in offers[name]["choices"]]:
+                options[offers[name]["option"]] = form[name]
+        if offers["borderless"] and form.get("borderless"):
+            options["StpFullBleed"] = "True"
+    return options
+
+
+def layout_options():
+    """The parts of the layout the print system can do itself, for browsers that can't show the preview."""
+    form, options = request.form, {}
+    pages = form.get("pages", "").replace(" ", "")
     if pages:
         if not PAGES_RE.match(pages):
             raise PrintProblem("Page range should look like 1-3,5,8-10.")
         options["page-ranges"] = pages
-    if request.form.get("fit"):
+    if form.get("scale", "fit") in ("fit", "shrink"):
         options["fit-to-page"] = "true"
-    if request.form.get("landscape"):
+    if form.get("orient") == "landscape":
         options["orientation-requested"] = "4"
-    return printer, options
+    if form.get("layout") in ("2", "4", "6", "9", "16"):
+        options["number-up"] = form["layout"]
+    return options
 
 
 def uploaded_name():
@@ -1232,17 +1296,71 @@ def uploaded_name():
 
 
 def save_upload(filename, folder):
-    """Save the uploaded file, as PDF if it's an Office file. Returns the path of what gets printed."""
+    """Save the uploaded file, as PDF if it's an Office file. Returns its path."""
     path = folder / filename
     request.files["file"].save(path)
+    path.chmod(0o644)                        # the folder itself is private
     if path.suffix.lower() not in OFFICE:
         return path
     try:
-        return convert_to_pdf(path, folder)
+        pdf = convert_to_pdf(path, folder)
     except subprocess.TimeoutExpired:
         raise PrintProblem("Converting the document took too long. Try saving it as PDF first.")
     except (subprocess.CalledProcessError, RuntimeError) as e:
         raise PrintProblem(f"Could not convert the document to PDF ({e}). Try saving it as PDF first.")
+    pdf.chmod(0o644)
+    path.unlink()
+    shutil.rmtree(folder / "lo-profile", ignore_errors=True)
+    return pdf
+
+
+def as_pdf(path, printer):
+    """The document as a PDF, for the preview or for putting its pages on sheets."""
+    ext = path.suffix.lower()
+    if ext == ".pdf":
+        return path
+    pdf = path.with_name("document.pdf")
+    if ext in (".txt", ".ps"):
+        paper = request.form.get("paper", "")
+        command = ["cupsfilter", "-m", "application/pdf"]
+        if sheets.ppd_path(printer).is_file():
+            command += ["-p", sheets.ppd_path(printer)]
+        if NAME_RE.match(paper):
+            command += ["-o", f"PageSize={paper}"]
+        try:
+            pdf.write_bytes(uploads.run(*command, path).stdout)
+        except subprocess.TimeoutExpired:
+            raise PrintProblem("Converting the document took too long. Try saving it as PDF first.")
+        if not pdf.stat().st_size:
+            raise PrintProblem("The hub couldn't read this file. Try saving it as PDF first.")
+    else:
+        run_sheets("picture", path, pdf)
+    pdf.chmod(0o644)
+    return pdf
+
+
+def make_sheets(path, folder, printer, offers, options):
+    """Build the sheets the browser planned. Returns the PDF to print and the options to print it with."""
+    paper = next((p for p in offers["papers"] if p["id"] == options.get("PageSize")), None)
+    if not paper:
+        raise PrintProblem("This printer doesn't have that paper size. Reload the page and choose again.")
+    plan, ready, target = folder / "plan.json", folder / "ready.pdf", folder / "sheets.pdf"
+    try:
+        plan.write_text(json.dumps(sheets.read_plan(request.form["plan"], paper)))
+    except sheets.SheetError as e:
+        raise PrintProblem(str(e))
+    path = as_pdf(path, printer)
+    # Form fields and notes become part of the page, like the print system does it.
+    try:
+        flat = uploads.run("qpdf", "--warning-exit-0", "--generate-appearances", "--flatten-annotations=print", path, ready)
+    except subprocess.TimeoutExpired:
+        flat = None
+    run_sheets("build", ready if flat and flat.returncode == 0 and ready.exists() else path, plan, target)
+    ready.unlink(missing_ok=True)
+    options["print-scaling"] = "none"        # the pages are in place already
+    if offers["exact"]:
+        options["StpiShrinkOutput"] = "Crop"         # Gutenprint: don't squeeze the sheet to fit its margins
+    return target, options
 
 
 def send_to_printer(printer, path, filename, options):
@@ -1256,83 +1374,93 @@ def send_to_printer(printer, path, filename, options):
                 cups.setUser("root")
     except cups.IPPError as e:
         raise PrintProblem(f"Printer rejected the job: {e.args[-1] if e.args else e}")
-    flash(f"Sent \u201c{filename}\u201d to {printer} (job {job}).", "ok")
+    return f"Sent \u201c{filename}\u201d to {printer} (job {job})."
 
 
-def preview_owner():
+def upload_owner():
     """Ties kept uploads to the browser they came from."""
     return hashlib.sha256(csrf_token().encode()).hexdigest()
+
+
+def receive_upload():
+    """The file to print: a new upload, or one the hub still has. None if it's gone."""
+    if request.form.get("upload"):
+        return uploads.find(request.form["upload"], upload_owner())
+    filename = uploaded_name()
+    upload, folder = uploads.new_folder()
+    try:
+        path = save_upload(filename, folder)
+        uploads.keep(folder, path, filename, upload_owner())
+    except BaseException:
+        uploads.drop(folder)
+        raise
+    return {"id": upload, "folder": folder, "path": path, "filename": filename}
+
+
+EXPIRED = {"ok": False, "expired": True}         # the page uploads the file again
 
 
 @app.post("/print")
 def print_file():
     kept = None
-    if request.form.get("upload"):           # already uploaded for the preview
-        kept = preview.find(request.form["upload"], preview_owner())
-        if not kept:
-            return {"ok": False, "expired": True}        # the page uploads the file again
+    keep = bool(request.form.get("keep"))        # the back sides follow, once the paper is turned over
     try:
-        printer, options = print_options()
-        if kept:
-            send_to_printer(printer, kept["path"], kept["filename"], options)
-            preview.drop(kept["folder"])
-        else:
-            filename = uploaded_name()
-            with tempfile.TemporaryDirectory(prefix="print-") as tmp:
-                send_to_printer(printer, save_upload(filename, Path(tmp)), filename, options)
+        printer = request.form.get("printer", "")
+        offers = print_settings(printer)
+        options = print_options(offers)
+        if not (offers and request.form.get("plan")):
+            options.update(layout_options())
+        kept = receive_upload()
+        if not kept:
+            return EXPIRED
+        path = kept["path"]
+        if offers and request.form.get("plan"):
+            path, options = make_sheets(path, kept["folder"], printer, offers, options)
+        done = send_to_printer(printer, path, kept["filename"], options)
+        if keep:
+            return {"ok": True, "upload": kept["id"]}
+        flash(done, "ok")
     except PrintProblem as e:
+        if keep or request.form.get("upload"):
+            return {"ok": False, "error": str(e), "upload": kept["id"] if kept else ""}
         flash(str(e), "error")
+    if kept:
+        uploads.drop(kept["folder"])
     return upload_reply(redirect(url_for("print_page")))
 
 
-@app.post("/print/preview")
-def print_preview():
-    """Lay the document out for the chosen printer and settings. Nothing is printed.
-
-    The page sends the file once; after that it sends the id it got back.
-    """
-    upload = request.form.get("upload", "")
-    folder = None
+@app.post("/print/open")
+def print_open():
+    """Convert a file the browser can't show itself. The page loads the PDF from the address in the answer."""
+    kept = None
     try:
-        printer, options = print_options()
-        if upload:
-            kept = preview.find(upload, preview_owner())
-            if not kept:
-                return {"ok": False, "expired": True}
-        else:
-            filename = uploaded_name()
-            upload, folder = preview.new_folder()
-            path = save_upload(filename, folder)
-            preview.keep(folder, path, filename, preview_owner())
-            kept, folder = preview.find(upload, preview_owner()), None
-        info = preview.layout(kept, printer, options)
-    except (PrintProblem, preview.PreviewError) as e:
-        if folder:                           # couldn't even be saved or converted
-            preview.drop(folder)
-            upload = ""
-        return {"ok": False, "error": str(e), "upload": upload}
-    except BaseException:
-        if folder:
-            preview.drop(folder)
-        raise
-    return {"ok": True, "upload": upload, "numbers": info["numbers"], "paper": info["paper"], "duplex": info["duplex"],
-            "pages": url_for("print_preview_page", upload=upload, key=info["key"], number=0)[:-len("0.jpg")]}
+        kept = receive_upload()
+        if not kept:
+            return EXPIRED
+        pdf = as_pdf(kept["path"], request.form.get("printer", ""))
+        uploads.keep(kept["folder"], pdf, kept["filename"], upload_owner())
+    except PrintProblem as e:
+        if kept:
+            uploads.drop(kept["folder"])
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "upload": kept["id"], "pdf": url_for("print_open_pdf", upload=kept["id"])}
 
 
-@app.get("/print/preview/<upload>/<key>/<int:number>.jpg")
-def print_preview_page(upload, key, number):
-    kept = preview.find(upload, preview_owner())
-    image = kept and preview.picture(kept, key, number, bool(request.args.get("large")))
-    if not image:
+@app.get("/print/open/<upload>.pdf")
+def print_open_pdf(upload):
+    kept = uploads.find(upload, upload_owner())
+    if not kept or kept["path"].suffix.lower() != ".pdf":
         abort(404)
-    return Response(image, mimetype="image/jpeg", headers={"Cache-Control": f"private, max-age={preview.KEEP_FOR}"})
+    response = send_file(kept["path"], mimetype="application/pdf", conditional=True)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
-@app.post("/print/preview/discard")
-def print_preview_discard():
-    kept = preview.find(request.form.get("upload", ""), preview_owner())
+@app.post("/print/discard")
+def print_discard():
+    kept = uploads.find(request.form.get("upload", ""), upload_owner())
     if kept:
-        preview.drop(kept["folder"])
+        uploads.drop(kept["folder"])
     return {"ok": True}
 
 
