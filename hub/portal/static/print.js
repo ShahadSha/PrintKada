@@ -30,6 +30,7 @@
 
   const ext = name => (/\.[^.]+$/.exec(name) || [''])[0].toLowerCase();
   const mb = b => b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+  const finger = window.matchMedia('(pointer: coarse)').matches;
   const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
   function fail(text) { error.textContent = text; error.hidden = !text; if (text) error.scrollIntoView({block: 'nearest'}); }
 
@@ -348,7 +349,7 @@
     if (set) {
       const sheets = Math.ceil(sides.length / (set.both ? 2 : 1)) * set.copies;
       text += ' on ' + plural(sheets, 'sheet') + ' of ' + set.paper.name + (set.copies > 1 ? ' (' + set.copies + ' copies)' : '');
-      if (!pages.length) about = fields.pages.validationMessage || 'No page is chosen. Click the pages you want to print.';
+      if (!pages.length) about = fields.pages.validationMessage || 'No page is chosen. ' + (finger ? 'Tap' : 'Click') + ' the pages you want to print.';
       else if (fields.pages.validationMessage) about = fields.pages.validationMessage;
       else if (set.byHand && sides.length > 1) about = 'This printer prints one side at a time. The hub prints the fronts, then tells you how to put the paper back for the backs.';
       if (pages.length && set.booklet && !set.bundle && sides.length > 24)
@@ -379,6 +380,17 @@
   $('sheet-next').addEventListener('click', () => zoom(at + 1));
   $('sheet-close').addEventListener('click', () => view.close());
   view.addEventListener('click', e => { if (e.target === view) view.close(); });
+  let swipe = null;                                  // swipe to the next page, unless it's pinched larger
+  view.addEventListener('touchstart', e => {
+    const zoomed = window.visualViewport && window.visualViewport.scale > 1.05;
+    swipe = e.touches.length === 1 && !zoomed ? [e.touches[0].clientX, e.touches[0].clientY] : null;
+  }, {passive: true});
+  view.addEventListener('touchend', e => {
+    if (!swipe || !e.changedTouches.length) return;
+    const x = e.changedTouches[0].clientX - swipe[0], y = e.changedTouches[0].clientY - swipe[1];
+    swipe = null;
+    if (Math.abs(x) > 50 && Math.abs(x) > 2 * Math.abs(y)) zoom(at + (x < 0 ? 1 : -1));
+  }, {passive: true});
   view.addEventListener('keydown', e => { if (e.key === 'ArrowLeft') zoom(at - 1); else if (e.key === 'ArrowRight') zoom(at + 1); });
 
   // ------------------------------------------------- printer and settings ---
@@ -636,7 +648,7 @@
 
   // ------------------------------------------------------------- start ---
   box.classList.add('on');
-  if (window.matchMedia('(pointer: coarse)').matches) box.querySelector('.can-drop').hidden = true;   // phones: nothing to drop
+  if (finger) { box.querySelector('.can-drop').hidden = true; $('preview-verb').textContent = 'Tap'; }   // phones: nothing to drop
   loadPrinter(true);
   if (input.files.length) input.dispatchEvent(new Event('change'));      // kept by the browser after going back
 })();

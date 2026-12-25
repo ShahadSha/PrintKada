@@ -145,7 +145,7 @@
     @media (prefers-reduced-motion: reduce) { .upload.working .upload-bar div { width:100%; animation:none; opacity:.6; } }
     /* Print page: the document on the left, settings on the right; one below the other on phones. */
     .print-set select, .print-set input[type=text], .print-set input[type=number] { min-width:0; }
-    .pair { display:grid; grid-template-columns:5.5rem minmax(0,1fr); gap:0 12px; }
+    .print-set .pair { display:grid; grid-template-columns:5.5rem minmax(0,1fr); gap:0 12px; }
     .more { margin-top:14px; } .more summary { cursor:pointer; font-weight:600; font-size:14px; color:var(--accent); }
     .more .checks { flex-direction:column; gap:8px; }
     @media (min-width:800px) {
@@ -156,7 +156,7 @@
     .preview .seg { flex:none; background:var(--card); }
     .preview-note { margin-top:4px; color:var(--warn); }
     .preview-pick { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:4px; }
-    .preview-pages { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--tile,140px)),1fr)); gap:14px; max-height:max(380px,calc(100vh - 330px));
+    .preview-pages { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--tile,140px)),1fr)); gap:14px; max-height:max(260px,calc(100vh - 330px));
                      overflow-y:auto; margin:10px -16px -12px; padding:4px 16px 14px; }
     .preview-pages.busy { min-height:200px; }
     @media (max-width:600px) { .preview-pages.many { grid-template-columns:repeat(auto-fill,minmax(min(calc(50% - 7px),var(--tile)),1fr)); } }
@@ -177,6 +177,27 @@
     .sheet-view[open] { width:fit-content; } .sheet-view .upload-line { min-width:min(80vw,340px); }
     .sheet-view::backdrop { background:rgba(0,0,0,.6); }
     .sheet-view canvas { display:block; margin:12px auto 0; background:#fff; box-shadow:0 0 0 1px var(--line); }
+    @media (max-width:799px) {        /* phones: Print stays in reach while looking through the pages */
+      .print-set { display:contents; }
+      .print-fields:has(.filebox.has) .primary-action { position:sticky; z-index:2; bottom:calc(10px + env(safe-area-inset-bottom)); box-shadow:0 0 0 4px var(--card), 0 4px 16px rgba(0,0,0,.3); }
+      .print-fields:has(.filebox.has) .primary-action:disabled { opacity:1; background:var(--muted); border-color:var(--muted); }
+    }
+    html:has(.sheet-view[open]) { overscroll-behavior-x:none; }   /* swiping through pages must not also go back in the browser */
+    @media (max-width:600px) {
+      .sheet-view { width:96vw; } .sheet-view .upload-line { flex-wrap:wrap; }
+      .sheet-view .upload-line span { display:flex; gap:8px; flex:1 1 100%; } .sheet-view .upload-line button { flex:1; }
+    }
+    @media (max-width:480px) {
+      .filebox-file { gap:10px; padding:12px; } .filebox-type { width:38px; height:38px; }
+      header .wrap { gap:8px 13px; font-size:14px; } header .brand { font-size:15px; gap:7px; }
+    }
+    @media (pointer:coarse) {         /* fingers: larger targets, and no zooming in when a field is tapped (iPhone, below 16px) */
+      input:not([type=checkbox]):not([type=radio]), select, textarea { font-size:16px !important; }
+      button.sm, .seg button { min-height:40px; padding-left:14px; padding-right:14px; }
+      .preview-pick > span { flex:1 1 100%; } .preview-pick button { flex:1; padding-left:4px; padding-right:4px; }
+      .checks { row-gap:2px; } .checks label { min-height:36px; } .checks input { width:20px; height:20px; flex:none; }
+      .more summary { padding:10px 0; } .sheet-zoom { width:44px; height:40px; } .sheet input { width:24px; height:24px; }
+    }
     .turn ol { margin:8px 0 12px; padding-left:22px; } .turn li { margin:3px 0; }
     .size-hint { margin-top:4px; min-height:1.2em; }
     .size-hint.too-big { color:var(--err); font-weight:600; }
