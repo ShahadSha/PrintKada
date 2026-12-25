@@ -17,6 +17,9 @@
   <img src="docs/home.png" alt="PrintScan Hub home page with big Print and Scan buttons and printer status" width="800" />
 </p>
 
+> **This is a fork** of [kyrlon/printscan-hub](https://github.com/kyrlon/printscan-hub) by Kyron Longwood, who made the
+> hub. It has everything the original has, plus the features under [What this fork adds](#what-this-fork-adds).
+
 ---
 
 | What | Where | Who |
@@ -26,12 +29,27 @@
 | **Scan** to PDF/JPG in the browser, shared or private | `http://<server>/scan` | anyone on the LAN; optional accounts |
 | **Scan from the printer's button** into a shared folder | FTP / SMB, see below | the printer |
 | **Add as a network printer** without vendor drivers (IPP Everywhere / AirPrint / Mopria) | `http://<server>:631/printers/<queue>` | laptops/phones that are allowed to add printers |
-| **Admin**: add printers, install drivers | `http://<server>/admin` | `ADMIN_USER` / `ADMIN_PASSWORD` |
+| **Admin**: add printers, install drivers, printer maintenance | `http://<server>/admin` | `ADMIN_USER` / `ADMIN_PASSWORD` |
 | Full CUPS admin | `http://<server>:631/admin` | same login |
 
 631 is the default; set `CUPS_PORT` in `.env` if that port is taken (see [Linux host prep](#linux-host-prep-why-stop-the-hosts-cups)).
 
 New to printer and scanner jargon (ADF, IPP, eSCL, PPD…)? See [Help: terms explained](#help-terms-explained).
+
+## What this fork adds
+
+All of it is on the **Admin → Printers** page:
+
+- **Nozzle care for inkjets**: prints a small color page on a schedule, so a printer that sits unused doesn't clog. Off
+  until you turn it on. It can reuse one sheet up to 12 times. See
+  [Keeping inkjet nozzles from clogging](#keeping-inkjet-nozzles-from-clogging).
+- **Self test page** and **Clean print heads** buttons, for printers whose driver supports them.
+- **Printer status that updates by itself**, without reloading the page. A printer that's switched off shows as
+  *waiting* instead of *printing*.
+- **Cancel all**: empties one printer's queue in one click.
+- **Maintenance** and **More** menus, so *Delete* no longer sits next to the everyday buttons.
+
+Already running the original hub? See [Switching from the original](#switching-from-the-original).
 
 ## How it fits together
 
@@ -69,7 +87,7 @@ PrintScan Hub mostly wires together existing open-source projects. Many thanks t
 | Project | Used for |
 |---|---|
 | [CUPS](https://openprinting.github.io/cups/) + [cups-filters](https://github.com/OpenPrinting/cups-filters) | Print server, print queues, IPP sharing, converting documents for printers |
-| [OpenPrinting](https://openprinting.github.io/) drivers: Gutenprint, [HPLIP](https://developers.hp.com/hp-linux-imaging-and-printing), Foomatic, `printer-driver-*` | The roughly 17,000 printer drivers included out of the box |
+| [OpenPrinting](https://openprinting.github.io/) drivers: [HPLIP](https://developers.hp.com/hp-linux-imaging-and-printing), Foomatic, `printer-driver-*` | The roughly 17,000 printer drivers included out of the box |
 | [scanservjs](https://github.com/sbs20/scanservjs) by [sbs20](https://github.com/sbs20) | The web scanning interface (Scan page) |
 | [SANE](http://www.sane-project.org/) + [sane-airscan](https://github.com/alexpevzner/sane-airscan) | Talking to scanners; driver-free network scanning over eSCL/WSD |
 | [Flask](https://flask.palletsprojects.com/), [gunicorn](https://gunicorn.org/), [pycups](https://github.com/OpenPrinting/pycups) | The hub's web portal and its connection to CUPS |
@@ -88,7 +106,7 @@ Best on a **Linux** host: a Raspberry Pi, mini PC, NAS or VM. The steps below ar
 Raspberry Pi OS and DietPi; for Fedora, RHEL and others see [non-Debian hosts](#on-fedora-rhel-arch-or-another-non-debian-host).
 
 ```bash
-git clone https://github.com/kyrlon/printscan-hub.git && cd printscan-hub
+git clone https://github.com/ShahadSha/printscan-hub.git && cd printscan-hub
 scripts/linux-host.sh prepare          # stop the host's CUPS; asks to install Docker, Avahi, ipp-usb (see below)
 cp .env.example .env                   # set ADMIN_PASSWORD and HUB_ADDRESS (this machine's LAN IP)
 docker compose up -d --build
@@ -226,20 +244,38 @@ wrongly with `everywhere` (bad margins, a missing feature you need).
 
 ### Keeping inkjet nozzles from clogging
 
-Inkjets clog when they sit unused. Under **Admin → Printers → Keep nozzles from clogging**, each printer can
-print a small page with every color on its own schedule (every few days, weeks or months; off by default), either
-only when nothing else was printed in that time or always. To save paper, a sheet can be used 2, 4, 8 or 12 times:
-load it again the same way round and the next page prints in the next free space. After each page, the Admin page asks how
-it looks and, when colors are missing, walks through cleaning and testing (at most three times in a row). The printer has to be on. If it isn't, one page
-waits for it; more don't pile up.
+Ink dries in the nozzles when an inkjet sits unused. The hub can print a small page now and then that uses every color.
+Laser printers don't need it.
 
-**Self test page** and **Clean print heads** are in a printer's **Maintenance** menu when its driver supports them.
+1. Go to **Admin → Printers** and open **Keep nozzles from clogging** under your printer.
+2. Tick **Print a nozzle care page automatically**, choose the settings and press **Save**.
+
+| Setting | What it does |
+|---|---|
+| **Every** | Any number of days, weeks or months. Once a week is a good start |
+| **Print it** | *Only if unused* skips the page when something else was printed in that time. *Always* prints it anyway: better if you mostly print in black, so the colors get used too |
+| **Between** | The hours when the hub may start a page |
+| **Paper** | A new sheet each time, or the same sheet 2, 4, 8 or 12 times. Small paper offers fewer choices |
+
+**The printer has to be on, with paper loaded.** If it's off, one page waits and prints when you turn it on; more
+don't pile up.
+
+**Reusing a sheet:** keep it, and load it the same way round just before the next page is due. The new page prints in the
+next free space. Leave it out of the tray until then, or a normal print could land on it. The Home page reminds you a
+day ahead.
+
+**After each page**, the Admin page asks whether it printed well. If colors are missing, it guides you through cleaning
+and testing, up to three rounds. After that it tells you to let the printer rest, because more cleaning only wastes ink.
+
+**Self test page** and **Clean print heads** are also in the printer's **Maintenance** menu, if its driver supports them.
 
 ### Finding and installing a driver
 
-The image already has `printer-driver-all`, HPLIP, Gutenprint, Foomatic and the
-OpenPrinting PPDs (about 17,000 drivers). Search for yours under **Admin → Add a printer → Driver → Search installed drivers…**
+The image already has HPLIP, Foomatic and the OpenPrinting PPDs (about 17,000 drivers). Search for yours under **Admin → Add a printer → Driver → Search installed drivers…**
 before installing anything.
+
+**Gutenprint isn't included**, and many Epson and Canon inkjets need it. If yours isn't found, install the package
+`printer-driver-gutenprint` under **Admin → Drivers → Already know the Debian package name?**, then search again.
 
 If your printer isn't covered, there are three ways to add a driver. All three are
 **remembered in `drivers/printer/` and re-installed automatically** whenever the
@@ -501,6 +537,7 @@ Set `AVAHI=off` to turn discovery off.
 |---|---|---|---|---|---|---|
 | Brother MFC-L3780CDW | Network (Wi-Fi/Ethernet) | `everywhere` (no driver) | ✅ text, Word (.docx), test page | ➖ | ✅ live CMYK levels | Added by IP address on Docker Desktop. On the Raspberry Pi 2: auto-discovered and added by its `.local` name, test page ✅ (about 40 s from Print to done) |
 | HP ENVY Photo 7100 | USB, via `ipp-usb` on a Debian 13 host | `everywhere` (no driver), URI `ipp://localhost:60000/ipp/print` | ✅ test page (Print page button) | ➖ | ✅ tri-color + black ink; "Photo tray empty" shown per tray | Also on Wi-Fi; no Settings link when reached over USB. One early test page was reported "completed" by the printer but never came out, right as it flagged its empty photo tray |
+| Epson L130 | USB, directly (`usb://` address) on a Debian 13 host | Gutenprint (`printer-driver-gutenprint`, installed from the Admin page) | ✅ test page | ➖ | ➖ ink levels not reported | Nozzle care pages ✅. Too old for `everywhere` |
 
 ### Scanners
 
@@ -514,7 +551,7 @@ Set `AVAHI=off` to turn discovery off.
 | Host | Network printing | USB devices | Auto-discovery | Notes |
 |---|---|---|---|---|
 | Windows 11 + Docker Desktop (WSL2) | ✅ | ❌ | ❌ | Use `docker-compose.desktop.yml`; add printers/scanners by IP |
-| Debian 13 (trixie), amd64 | ✅ | ✅ via `ipp-usb` | ✅ scanners found automatically | Run `scripts/linux-host.sh prepare` first (stops the host's CUPS) |
+| Debian 13 (trixie), amd64 | ✅ | ✅ via `ipp-usb`, or directly for older printers | ✅ scanners found automatically | Run `scripts/linux-host.sh prepare` first (stops the host's CUPS) |
 | Raspberry Pi 2 (armv7l / armhf), DietPi on Debian 13 | ✅ | ➖ | ✅ printers and scanners found automatically | DietPi has no Avahi: let `prepare` install it. Slow but fine: the first build takes a while, and the scanner list is ready about 30 s after start. Vendor `.deb` drivers built for amd64/i386 can't run here |
 
 Tried a device? Add a row, including failures. Note the connection, driver/backend and
@@ -525,7 +562,7 @@ anything you had to change.
 | Path | Contents |
 |---|---|
 | `data/cups/` | CUPS state: printers, their PPDs, `cupsd.conf`. Back this up. |
-| `data/portal/` | Accounts and which private scan belongs to whom (`portal.db`). Back this up too. Also each device's scan preview and session info (`previews/`), which can be deleted |
+| `data/portal/` | Accounts, nozzle care schedules, and which private scan belongs to whom (`portal.db`). Back this up too. Also each device's scan preview and session info (`previews/`), which can be deleted |
 | `data/shared/` | Scanners the scan app detected, and the ones shown on the Admin page (`scanners-hidden.json`) |
 | `drivers/printer/`, `drivers/scanner/` | Drivers to re-install on every rebuild |
 | `scans/` | Scanned files (shared by the scan app, the printer's FTP/SMB inbox, and the hub's View & rotate page) |
@@ -543,11 +580,28 @@ anything you had to change.
 ## Updating
 
 ```bash
+git pull
 docker compose build --pull && docker compose up -d
 ```
 
-Your printers (`data/cups`) are kept, and your drivers are re-installed from `drivers/`.
-The first start after a rebuild takes longer while the drivers install.
+Your printers (`data/cups`), accounts and schedules (`data/portal`) are kept, and your drivers are re-installed from
+`drivers/`. The first start after a rebuild takes longer while the drivers install.
+
+### Switching from the original
+
+If you already run [kyrlon/printscan-hub](https://github.com/kyrlon/printscan-hub), you can switch without setting up your
+printers again. Back up first, then run this in your hub's folder:
+
+```bash
+sudo cp -a data ../printscan-hub-data-backup
+git remote set-url origin https://github.com/ShahadSha/printscan-hub.git
+git pull
+docker compose up -d --build
+```
+
+To go back, set the address to `https://github.com/kyrlon/printscan-hub.git` again, then run `git fetch`,
+`git checkout -B main origin/main` and `docker compose up -d --build`. Your printers stay; the original just ignores the
+nozzle care schedules.
 
 ## Security
 
@@ -616,7 +670,8 @@ The first start after a rebuild takes longer while the drivers install.
 
 ## License
 
-PrintScan Hub's own code is released under the [MIT License](LICENSE).
+PrintScan Hub's own code is released under the [MIT License](LICENSE). The original is by Kyron Longwood
+([kyrlon/printscan-hub](https://github.com/kyrlon/printscan-hub)); this fork's additions use the same license.
 
 The projects it builds on keep their own licenses. Notably, scanservjs is GPL-2.0: if you publish
 a built `printscan-scanner` image, its scanservjs part falls under that license.
