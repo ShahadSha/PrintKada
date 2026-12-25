@@ -27,6 +27,7 @@ from flask import (Flask, Response, abort, flash, get_flashed_messages, redirect
 from werkzeug.utils import secure_filename
 
 import care
+import preview
 import scanproxy
 import scanview
 import store
@@ -1025,6 +1026,7 @@ def _warm_ppds():
 
 threading.Thread(target=_warm_ppds, daemon=True).start()
 care.start(conn)
+preview.start()
 
 
 # ----------------------------------------------------------------- public ---
@@ -1183,27 +1185,15 @@ def upload_reply(response):
     return {"ok": True, "next": response.location}
 
 
-@app.post("/print")
-def print_file():
-    return upload_reply(send_upload_to_printer())
+class PrintProblem(Exception):
+    """Something is wrong with the Print form or its file. The message is shown to the user."""
 
 
-def send_upload_to_printer():
-    f = request.files.get("file")
+def print_options():
+    """(printer, CUPS options) from the Print form."""
     printer = request.form.get("printer", "")
-    if not f or not f.filename:
-        flash("Choose a file to print.", "error")
-        return redirect(url_for("print_page"))
     if not NAME_RE.match(printer):
-        flash("Choose a printer.", "error")
-        return redirect(url_for("print_page"))
-
-    filename = secure_filename(f.filename) or "document"
-    ext = Path(filename).suffix.lower()
-    if ext not in ACCEPTED:
-        flash(f"{ext or 'This file type'} is not supported. Supported: {', '.join(sorted(ACCEPTED))}", "error")
-        return redirect(url_for("print_page"))
-
+        raise PrintProblem("Choose a printer.")
     options = {}
     try:
         copies = max(1, min(99, int(request.form.get("copies", "1"))))
@@ -1220,40 +1210,130 @@ def send_upload_to_printer():
     pages = request.form.get("pages", "").replace(" ", "")
     if pages:
         if not PAGES_RE.match(pages):
-            flash("Page range should look like 1-3,5,8-10.", "error")
-            return redirect(url_for("print_page"))
+            raise PrintProblem("Page range should look like 1-3,5,8-10.")
         options["page-ranges"] = pages
     if request.form.get("fit"):
         options["fit-to-page"] = "true"
     if request.form.get("landscape"):
         options["orientation-requested"] = "4"
+    return printer, options
+
+
+def uploaded_name():
+    """Checked name of the file in the Print form."""
+    f = request.files.get("file")
+    if not f or not f.filename:
+        raise PrintProblem("Choose a file to print.")
+    filename = secure_filename(f.filename) or "document"
+    ext = Path(filename).suffix.lower()
+    if ext not in ACCEPTED:
+        raise PrintProblem(f"{ext or 'This file type'} is not supported. Supported: {', '.join(sorted(ACCEPTED))}")
+    return filename
+
+
+def save_upload(filename, folder):
+    """Save the uploaded file, as PDF if it's an Office file. Returns the path of what gets printed."""
+    path = folder / filename
+    request.files["file"].save(path)
+    if path.suffix.lower() not in OFFICE:
+        return path
+    try:
+        return convert_to_pdf(path, folder)
+    except subprocess.TimeoutExpired:
+        raise PrintProblem("Converting the document took too long. Try saving it as PDF first.")
+    except (subprocess.CalledProcessError, RuntimeError) as e:
+        raise PrintProblem(f"Could not convert the document to PDF ({e}). Try saving it as PDF first.")
+
+
+def send_to_printer(printer, path, filename, options):
     user = re.sub(r"[^A-Za-z0-9 ._@-]", "", request.form.get("user", ""))[:64].strip() or "web"
-
-    with tempfile.TemporaryDirectory(prefix="print-") as tmp:
-        tmp = Path(tmp)
-        path = tmp / filename
-        f.save(path)
-        try:
-            if ext in OFFICE:
-                path = convert_to_pdf(path, tmp)
-            with _cups_user_lock:
-                cups.setUser(user)
-                try:
-                    job = conn().printFile(printer, str(path), filename, options)
-                finally:
-                    cups.setUser("root")
-        except subprocess.TimeoutExpired:
-            flash("Converting the document took too long. Try saving it as PDF first.", "error")
-            return redirect(url_for("print_page"))
-        except (subprocess.CalledProcessError, RuntimeError) as e:
-            flash(f"Could not convert the document to PDF ({e}). Try saving it as PDF first.", "error")
-            return redirect(url_for("print_page"))
-        except cups.IPPError as e:
-            flash(f"Printer rejected the job: {e.args[-1] if e.args else e}", "error")
-            return redirect(url_for("print_page"))
-
+    try:
+        with _cups_user_lock:
+            cups.setUser(user)
+            try:
+                job = conn().printFile(printer, str(path), filename, options)
+            finally:
+                cups.setUser("root")
+    except cups.IPPError as e:
+        raise PrintProblem(f"Printer rejected the job: {e.args[-1] if e.args else e}")
     flash(f"Sent \u201c{filename}\u201d to {printer} (job {job}).", "ok")
-    return redirect(url_for("print_page"))
+
+
+def preview_owner():
+    """Ties kept uploads to the browser they came from."""
+    return hashlib.sha256(csrf_token().encode()).hexdigest()
+
+
+@app.post("/print")
+def print_file():
+    kept = None
+    if request.form.get("upload"):           # already uploaded for the preview
+        kept = preview.find(request.form["upload"], preview_owner())
+        if not kept:
+            return {"ok": False, "expired": True}        # the page uploads the file again
+    try:
+        printer, options = print_options()
+        if kept:
+            send_to_printer(printer, kept["path"], kept["filename"], options)
+            preview.drop(kept["folder"])
+        else:
+            filename = uploaded_name()
+            with tempfile.TemporaryDirectory(prefix="print-") as tmp:
+                send_to_printer(printer, save_upload(filename, Path(tmp)), filename, options)
+    except PrintProblem as e:
+        flash(str(e), "error")
+    return upload_reply(redirect(url_for("print_page")))
+
+
+@app.post("/print/preview")
+def print_preview():
+    """Lay the document out for the chosen printer and settings. Nothing is printed.
+
+    The page sends the file once; after that it sends the id it got back.
+    """
+    upload = request.form.get("upload", "")
+    folder = None
+    try:
+        printer, options = print_options()
+        if upload:
+            kept = preview.find(upload, preview_owner())
+            if not kept:
+                return {"ok": False, "expired": True}
+        else:
+            filename = uploaded_name()
+            upload, folder = preview.new_folder()
+            path = save_upload(filename, folder)
+            preview.keep(folder, path, filename, preview_owner())
+            kept, folder = preview.find(upload, preview_owner()), None
+        info = preview.layout(kept, printer, options)
+    except (PrintProblem, preview.PreviewError) as e:
+        if folder:                           # couldn't even be saved or converted
+            preview.drop(folder)
+            upload = ""
+        return {"ok": False, "error": str(e), "upload": upload}
+    except BaseException:
+        if folder:
+            preview.drop(folder)
+        raise
+    return {"ok": True, "upload": upload, "numbers": info["numbers"], "paper": info["paper"], "duplex": info["duplex"],
+            "pages": url_for("print_preview_page", upload=upload, key=info["key"], number=0)[:-len("0.jpg")]}
+
+
+@app.get("/print/preview/<upload>/<key>/<int:number>.jpg")
+def print_preview_page(upload, key, number):
+    kept = preview.find(upload, preview_owner())
+    image = kept and preview.picture(kept, key, number, bool(request.args.get("large")))
+    if not image:
+        abort(404)
+    return Response(image, mimetype="image/jpeg", headers={"Cache-Control": f"private, max-age={preview.KEEP_FOR}"})
+
+
+@app.post("/print/preview/discard")
+def print_preview_discard():
+    kept = preview.find(request.form.get("upload", ""), preview_owner())
+    if kept:
+        preview.drop(kept["folder"])
+    return {"ok": True}
 
 
 @app.post("/printers/<name>/test")

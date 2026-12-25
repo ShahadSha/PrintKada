@@ -40,6 +40,9 @@ New to printer and scanner jargon (ADF, IPP, eSCL, PPD…)? See [Help: terms exp
 
 On the **Print** page:
 
+- **Preview before printing**: press *Preview* to see every sheet the way it will come out: the printer's own paper size,
+  with *Fit to page*, *Landscape*, the page range and black & white applied. It updates when you change a setting, shows how
+  many sheets it will take, and *Print* then doesn't upload the file again. Click a page to enlarge it.
 - **Easier uploads**: drop a file anywhere on the page, see the upload progress, and cancel it. If something goes wrong, your
   file and settings stay filled in.
 
@@ -618,6 +621,8 @@ nozzle care schedules.
 - The scan app only listens inside the host (or the containers' private network on Docker Desktop);
   everyone goes through the portal, which enforces private scans.
 - Account passwords are stored hashed in `data/portal/portal.db`.
+- A file opened in the print preview stays on the hub until you print it, remove it or leave the page, and never longer
+  than about 35 minutes. Only the browser that uploaded it can see it.
 - Don't expose ports 80/631 (or the inbox's FTP ports) to the internet.
 - To shrink the image by ~400 MB, set `INSTALL_OFFICE=false` in `.env` and rebuild.
   Office files then have to be saved as PDF before uploading.
