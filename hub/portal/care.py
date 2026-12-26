@@ -79,9 +79,11 @@ def forget(printer):
 
 
 def next_due(row):
-    """When the next page is planned (epoch seconds), moved into the allowed hours."""
+    """When the next page is planned (epoch seconds): that many days on the calendar after the last one, whatever
+    the time was, at the start of the allowed hours."""
     base = max(row["started"], row["last_care"], row["last_print"] if row["only_idle"] else 0)
-    due = datetime.fromtimestamp(base) + timedelta(days=row["every_days"])
+    due = (datetime.fromtimestamp(base) + timedelta(days=row["every_days"])).replace(
+        hour=row["hour_from"], minute=0, second=0, microsecond=0)
     if row["error"]:
         due = max(due, datetime.fromtimestamp(row["tried"] + RETRY_AFTER))
     if due.hour < row["hour_from"]:
