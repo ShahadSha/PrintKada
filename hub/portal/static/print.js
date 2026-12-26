@@ -671,7 +671,7 @@
     for (let n = 1; n <= doc.count; n++) if (what === 'all' || (what === 'odd' && n % 2) || (what === 'even' && n % 2 === 0)) chosen.add(n);
     lastPick = 0; writePages(); update();
   });
-  $('preview-view').addEventListener('click', e => { if (e.target.dataset.view) { mode = e.target.dataset.view; grid.scrollTop = 0; update(); } });
+  $('preview-view').addEventListener('click', e => { if (e.target.dataset.view) { mode = e.target.dataset.view; grid.scrollTop = grid.scrollLeft = 0; update(); } });
 
   // ---------------------------------------------------------- the file ---
   function discard(ids) {                            // the hub can delete these now

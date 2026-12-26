@@ -1065,6 +1065,19 @@ def index():
                            care_reminders=reminders)
 
 
+@app.get("/manifest.webmanifest")
+def manifest():
+    """Lets phones and computers add the hub to the home screen as an app."""
+    icon = lambda name, size, purpose="any": {"src": url_for("static", filename=name), "sizes": f"{size}x{size}", "type": "image/png", "purpose": purpose}
+    page = lambda name, url: {"name": name, "url": url, "icons": [icon("icon-192.png", 192)]}
+    return app.response_class(json.dumps({
+        "id": "/", "name": HUB_NAME, "short_name": HUB_NAME, "start_url": url_for("index"), "scope": "/", "display": "standalone",
+        "background_color": "#f5f6f8", "theme_color": "#2563eb",
+        "icons": [icon("icon-192.png", 192), icon("icon-512.png", 512), icon("icon-maskable.png", 512, "maskable")],
+        "shortcuts": [page("Print", url_for("print_page")), page("Scan", url_for("scan"))],
+    }), mimetype="application/manifest+json")
+
+
 @app.get("/print")
 def print_page():
     try:

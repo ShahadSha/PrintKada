@@ -581,11 +581,21 @@ Leave **Passive mode** on. On Docker Desktop only FTP is available, because Wind
   If Windows asks for a driver, pick **Microsoft IPP Class Driver**. No vendor driver is needed.
 - **macOS / iOS**: printers show up automatically (AirPrint).
 - **Android / ChromeOS**: printers show up automatically (Mopria / built-in print service).
+  The phone has to be on the same network as the hub: announcements don't pass from a guest Wi-Fi, a second router or a VPN.
 - **Not allowed to add a printer at all**: use `http://<server>/`.
 
 Auto-discovery needs mDNS. The hub uses the host's `avahi-daemon` if one is running
 (`sudo apt install avahi-daemon`). If the host has none and no D-Bus, the container runs its own.
 Set `AVAHI=off` to turn discovery off.
+
+### On a phone, like an app
+
+On phones the hub looks and works like an app, with a bar for Home, Print, Scan and Admin at the bottom. To open it with one
+tap, choose **Add to Home screen** on its Home page. It shows the steps for your browser.
+
+If the hub has an `https://` address (through a reverse proxy, for example), browsers that support it, like Chrome, install
+it as an app right from that button. With plain `http://` you get an icon too, but some browsers then open it as a normal
+tab, with the address bar.
 
 ## Tested hardware
 

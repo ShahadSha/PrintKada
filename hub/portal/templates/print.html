@@ -4,8 +4,8 @@
 {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
 
 <div class="card">
-  <h1>Print a document</h1>
-  <p class="muted small">Nothing to install. Upload a file and it prints on the printer you pick.
+  <h1 class="not-phone">Print a document</h1>
+  <p class="muted small not-phone">Nothing to install. Upload a file and it prints on the printer you pick.
     Supported: {{ accepted|join(', ') }}{% if not has_office %} (save Office files as PDF first){% endif %}.</p>
 
   {% if not printers %}

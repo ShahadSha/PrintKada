@@ -2,11 +2,16 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{% block title %}{{ hub_name }}{% endblock %}</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icon.svg') }}">
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
-  <meta name="theme-color" content="#2563eb">
+  <link rel="manifest" href="{{ url_for('manifest') }}">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="{{ hub_name }}">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1b2029" media="(prefers-color-scheme: dark)">
   <script src="{{ url_for('static', filename='longpress-tips.js') }}" defer></script>
   <style>
     :root { --bg:#f5f6f8; --card:#fff; --text:#1d2330; --muted:#667085; --line:#e3e6eb;
@@ -277,15 +282,84 @@
     details.fold > summary .pill { margin-left:auto; font-weight:500; }
     details.fold > :not(summary) { padding:4px 14px 12px; }
     details.fold > .table-scroll { margin-top:0 !important; }
+    /* Phones: like an app. A bar with icons at the bottom, a slim bar at the top, large rounded fields, menus that
+       slide up from the bottom. --bar is the height of the bottom bar, which fixed things have to stay above. */
+    :root { --bar:0px; }
+    .nav { display:flex; gap:20px; } .nav svg, .phone-only { display:none; }
+    .install { display:flex; align-items:center; gap:14px; width:100%; margin-bottom:16px; padding:12px 16px; border:1px solid var(--line); border-radius:16px;
+               background:var(--card); color:var(--text); text-align:left; font-weight:400; }
+    .install img { border-radius:10px; } .install strong { display:block; } .install > span { flex:1; } .install > svg { width:20px; height:20px; color:var(--muted); }
+    .install-steps { width:min(92vw,420px); padding:20px; border:1px solid var(--line); border-radius:16px; background:var(--card); color:var(--text); }
+    .install-steps::backdrop { background:rgba(0,0,0,.5); } .install-steps ol { padding-left:22px; } .install-steps li { margin:8px 0; } .install-steps button { width:100%; }
+    @media (pointer:coarse) { .nav a { padding:10px 0; } details.menu > summary { padding:8px 14px; } }
+    @media (max-width:600px) {
+      :root { --bar:calc(60px + env(safe-area-inset-bottom)); }
+      .phone-only { display:inline; } .not-phone { display:none !important; }
+      body { padding-bottom:var(--bar); -webkit-tap-highlight-color:transparent; }
+      a, button, summary, select, label { touch-action:manipulation; }
+      button:active:not(:disabled), .btn:active, .tile:active, .install:active { transform:scale(.97); } button, .btn, .tile { transition:transform .1s; }
+      header { position:sticky; top:0; z-index:30; padding-top:env(safe-area-inset-top); }
+      header .wrap { height:52px; padding-top:0; padding-bottom:0; } header .brand { font-size:19px; gap:10px; }
+      .nav { position:fixed; z-index:30; left:0; right:0; bottom:0; gap:0; height:var(--bar); padding-bottom:env(safe-area-inset-bottom);
+             background:var(--card); border-top:1px solid var(--line); view-transition-name:nav; }
+      .nav a { flex:1; padding:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; font-size:12px; font-weight:600; }
+      .nav svg { display:block; box-sizing:content-box; width:23px; height:23px; padding:3px 18px; border-radius:999px; transition:background .15s; }
+      .nav a.on svg, .nav a:active svg { background:color-mix(in srgb, var(--accent) 16%, transparent); }
+      main.wrap { padding:12px 12px 20px; } main.wrap.full { padding:0; }
+      .card { border-radius:16px; margin-bottom:12px; } .flash { border-radius:12px; margin-bottom:12px; }
+      input[type=text], input[type=number], input[type=password], select { min-height:48px; border-radius:12px; padding-left:14px; padding-right:12px; }
+      button, .btn { border-radius:12px; } button.sm { border-radius:10px; } .seg { border-radius:11px; } .seg button { border-radius:0; }
+      .primary-action { min-height:52px; border-radius:16px; font-size:17px; }
+      .preset button { min-height:48px; border-radius:12px; }
+      .print-fields:has(.filebox.has) .primary-action { bottom:calc(10px + var(--bar)); }
+      .checks label { min-height:44px; } .filebox.on, .preview, .upload { border-radius:14px; }
+      /* Home */
+      .tiles { grid-template-columns:1fr 1fr; gap:12px; margin:0 0 12px; }
+      .tile { min-height:148px; padding:16px 10px; border-width:1px; border-radius:20px; } .tile:hover { transform:none; box-shadow:none; border-color:var(--line); }
+      .tile-icon { width:64px; height:64px; } .tile-icon svg { width:34px; height:34px; } .tile-title { font-size:20px; } .tile-sub { display:none; } .tile-sub.keep { display:block; font-size:13px; }
+      .install { margin-bottom:12px; }
+      .status tr { display:grid !important; grid-template-columns:minmax(0,1fr) auto; gap:2px 12px; } .status tr:last-child { border-bottom:0; padding-bottom:0; }
+      .status td:nth-child(2) { max-width:46vw; text-align:right !important; } .status td:nth-child(n+3) { grid-column:1/-1; }
+      .status td:nth-child(3):not(:has(.supplies, a)) { display:none; }
+      .print-doc > label:first-child { margin-top:0; }
+      /* Pages of the document: side by side, swipe to see more. The page itself then scrolls freely. */
+      .preview-pages, .preview-pages.many { display:flex; gap:12px; max-height:none; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; scrollbar-width:none; }
+      .preview-pages::-webkit-scrollbar { display:none; } .sheet { flex:none; max-width:86%; } .sheet:only-child { margin:0 auto; }
+      /* Scan: the scan app fills what the bars leave free. */
+      body:has(> main.full) { display:flex; flex-direction:column; height:100vh; height:100dvh; }
+      main.full { flex:1; min-height:0; width:100%; display:flex; flex-direction:column; overflow-y:auto; } main.full .scan-frame { flex:1; height:auto; min-height:300px; }
+      .scan-bar { flex-wrap:wrap; gap:6px 12px; padding:6px 12px; }
+      /* Admin */
+      .tabs { position:sticky; z-index:15; top:calc(52px + env(safe-area-inset-top)); margin:-12px -12px 12px; padding:0 8px; background:var(--card); }
+      .tabs a { padding:12px 4px; margin-bottom:0; } #printers, #scanners, #accounts, #add-printer { scroll-margin-top:calc(112px + env(safe-area-inset-top)) !important; }
+      details.menu > summary { display:inline-flex; align-items:center; gap:5px; min-height:40px; padding:0 14px; border-radius:10px; }
+      details.menu > div { left:0 !important; right:0; top:auto !important; bottom:0; z-index:40; padding:14px 12px calc(14px + env(safe-area-inset-bottom)); border:0;
+                           border-radius:20px 20px 0 0; box-shadow:0 0 0 100vmax rgba(0,0,0,.45); animation:slide-up .18s ease-out; }
+      details.menu > div button { min-height:50px; font-size:16px !important; }
+      @keyframes slide-up { from { transform:translateY(100%); } }
+      .sheet-view { width:100vw; max-width:none; height:100vh; height:100dvh; max-height:none; border:0; border-radius:0;
+                    padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)); }
+    }
+    @media (max-width:600px) and (prefers-reduced-motion: no-preference) {
+      @view-transition { navigation:auto; }                       /* the page fades over, the bottom bar stays */
+      ::view-transition-old(root), ::view-transition-new(root) { animation-duration:.14s; }
+    }
+    @media (max-width:600px) and (prefers-reduced-motion: reduce) { details.menu > div { animation:none; } button, .btn, .tile { transition:none; } }
   </style>
 </head>
 <body>
+{% set section = 'Home' if request.endpoint == 'index' else 'Print' if request.endpoint == 'print_page' else 'Admin' if request.path.startswith('/admin')
+   else 'Scan' if request.path.startswith('/scan') else '' %}
 <header><div class="wrap">
-  <a href="{{ url_for('index') }}" class="brand"><img src="{{ url_for('static', filename='icon.svg') }}" alt="" width="24" height="24">{{ hub_name }}</a>
-  <a href="{{ url_for('index') }}" class="{% if request.endpoint == 'index' %}on{% endif %}">Home</a>
-  <a href="{{ url_for('print_page') }}" class="{% if request.endpoint == 'print_page' %}on{% endif %}">Print</a>
-  <a href="{{ url_for('scan') }}" class="{% if request.endpoint == 'scan' %}on{% endif %}">Scan</a>
-  <a href="{{ url_for('admin') }}" class="{% if request.path.startswith('/admin') %}on{% endif %}">Admin</a>
+  <a href="{{ url_for('index') }}" class="brand"><img src="{{ url_for('static', filename='icon.svg') }}" alt="" width="24" height="24">
+    <span class="{% if section not in ('Home', '') %}not-phone{% endif %}">{{ hub_name }}</span>
+    {%- if section not in ('Home', '') %}<span class="phone-only" aria-hidden="true">{{ section }}</span>{% endif %}</a>
+  <nav class="nav" aria-label="Main">
+    <a href="{{ url_for('index') }}"{% if section == 'Home' %} class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1.5 1.5 0 0 1-1.5 1.5H15V15H9v5.5H5.5A1.5 1.5 0 0 1 4 19z"/></svg><span>Home</span></a>
+    <a href="{{ url_for('print_page') }}"{% if section == 'Print' %} class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9V3.5h10V9"/><rect x="3" y="9" width="18" height="8.5" rx="2"/><path d="M7 14h10v6.5H7z"/></svg><span>Print</span></a>
+    <a href="{{ url_for('scan') }}"{% if section == 'Scan' %} class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 13L19 5"/><rect x="2.5" y="13" width="19" height="6.5" rx="2"/><path d="M6 16.25h5"/></svg><span>Scan</span></a>
+    <a href="{{ url_for('admin') }}"{% if section == 'Admin' %} class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>Admin</span></a>
+  </nav>
 </div></header>
 <main class="wrap {% block main_class %}{% endblock %}">
   {% for cat, msg in get_flashed_messages(with_categories=true) %}

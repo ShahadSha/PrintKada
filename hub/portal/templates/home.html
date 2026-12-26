@@ -12,7 +12,7 @@
       </svg>
     </span>
     <span class="tile-title">Print</span>
-    <span class="tile-sub">
+    <span class="tile-sub{% if not printers %} keep{% endif %}">
       {% if printers %}Upload a file and print it. Nothing to install.
       {% else %}No printers set up yet{% endif %}
     </span>
@@ -29,10 +29,42 @@
   </a>
 </div>
 
+<button type="button" class="install" id="install" hidden>
+  <img src="{{ url_for('static', filename='icon-192.png') }}" alt="" width="42" height="42">
+  <span><strong>Add to Home screen</strong><span class="muted small">Open the hub with one tap, like an app</span></span>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+</button>
+<dialog class="install-steps" id="install-steps" aria-labelledby="install-title">
+  <h2 id="install-title">Add to Home screen</h2>
+  <ol></ol>
+  <form method="dialog"><button>OK</button></form>
+</dialog>
+<script>
+(function () {
+  // On https the browser can add the hub itself. On plain http it leaves that to its own menu, so show where that is.
+  var row = document.getElementById('install'), box = document.getElementById('install-steps'), offer = null, ua = navigator.userAgent;
+  var app = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  var phone = matchMedia('(pointer: coarse)').matches && box.showModal;
+  row.hidden = !!app || !phone;
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); offer = e; row.hidden = false; });
+  window.addEventListener('appinstalled', function () { row.hidden = true; });
+  var ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  var steps = ios ? ['Tap the Share button (a square with an arrow pointing up).', 'Scroll down and tap “Add to Home Screen”.', 'Tap “Add”.']
+    : /SamsungBrowser/.test(ua) ? ['Tap the menu ☰ at the bottom right.', 'Tap “Add page to”, then “Home screen”.', 'Tap “Add”.']
+    : /Firefox/.test(ua) ? ['Tap the browser’s menu ⋮.', 'Tap “Add to Home screen” (it may be under “More”).', 'Tap “Add”.']
+    : ['Tap the browser’s menu ⋮ at the top right.', 'Tap “Add to Home screen”.', 'If it asks, choose “Create shortcut” or “Install”, then tap “Add”.'];
+  steps.push('Open the hub from the new icon on your home screen.');
+  steps.forEach(function (s) { var li = document.createElement('li'); li.textContent = s; box.querySelector('ol').append(li); });
+  row.addEventListener('click', function () {
+    if (offer) { offer.prompt(); offer = null; } else box.showModal();
+  });
+})();
+</script>
+
 {% if printers or scanners %}
 <div class="card">
   <h2>Status</h2>
-  <div class="table-scroll"><table>
+  <div class="table-scroll status"><table>
     {% for p in printers %}
     <tr>
       <td><strong>{{ p.info }}</strong>{% if p.default %} <span class="pill">default</span>{% endif %}<br>
