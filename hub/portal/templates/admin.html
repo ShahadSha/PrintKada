@@ -409,7 +409,7 @@
 <div class="card" id="drivers">
   <h2>Drivers</h2>
   <p class="muted small">Most printers from the last ~10 years need nothing here: add them with the built-in
-    <code>everywhere</code> driver. The hub also already includes about 17,000 drivers for older models.
+    <code>everywhere</code> driver. The hub also already includes about 22,000 drivers for older models.
     If your printer still isn't covered, use <strong>one</strong> of these:</p>
 
   <div class="option-box">
@@ -427,7 +427,7 @@
       <div>
         <form method="get" action="{{ url_for('admin_driver_check') }}" data-busy="Checking…">
           <label for="packages">Debian package names, separated by spaces</label>
-          <input id="packages" type="text" name="packages" required placeholder="e.g. printer-driver-brlaser printer-driver-splix">
+          <input id="packages" type="text" name="packages" required placeholder="e.g. printer-driver-dymo printer-driver-oki">
           <p class="muted small"><em>Check</em> looks each one up and shows what it is and whether it's already installed;
             you confirm before anything is installed.</p>
           <button type="submit" class="secondary">Check packages</button>

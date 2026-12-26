@@ -16,6 +16,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         cups cups-bsd cups-client cups-filters cups-ipp-utils \
         avahi-daemon dbus libnss-mdns \
         # broad driver coverage out of the box
+        # printer-driver-all only recommends the real drivers, and
+        # --no-install-recommends skips those, so name the common ones here
+        printer-driver-gutenprint printer-driver-escpr printer-driver-brlaser \
+        printer-driver-splix printer-driver-ptouch printer-driver-foo2zjs \
         printer-driver-all printer-driver-cups-pdf \
         hplip foomatic-db-compressed-ppds openprinting-ppds \
         ghostscript poppler-utils \

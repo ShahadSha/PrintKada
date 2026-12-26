@@ -1816,7 +1816,7 @@ def admin_driver_upload():
 def admin_driver_apt():
     pkgs = request.form.get("packages", "").split()
     if not pkgs or not all(re.match(r"^[a-z0-9][a-z0-9+.:-]+$", p) for p in pkgs):
-        flash("Enter Debian package names separated by spaces, e.g. printer-driver-brlaser", "error")
+        flash("Enter Debian package names separated by spaces, e.g. printer-driver-dymo", "error")
         return redirect(url_for("admin") + "#drivers")
     rc, out = run_hub_driver("apt", *pkgs)
     return install_result("Package install", rc == 0, out)
@@ -1831,7 +1831,7 @@ def admin_driver_check():
     """Look up typed package names before installing: exists? installed? what is it?"""
     pkgs = list(dict.fromkeys(request.args.get("packages", "").lower().split()))[:20]
     if not pkgs or not all(re.match(r"^[a-z0-9][a-z0-9+.:-]+$", p) for p in pkgs):
-        flash("Enter Debian package names separated by spaces, e.g. printer-driver-brlaser", "error")
+        flash("Enter Debian package names separated by spaces, e.g. printer-driver-dymo", "error")
         return redirect(url_for("admin") + "#drivers")
     rc, out = run_hub_driver("check", *pkgs, timeout=300)
     checked = []

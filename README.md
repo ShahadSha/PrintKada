@@ -63,6 +63,12 @@ On the **Admin → Printers** page:
 - **Cancel all**: empties one printer's queue in one click.
 - **Maintenance** and **More** menus, so *Delete* no longer sits next to the everyday buttons.
 
+Built in:
+
+- **More printer drivers from the start**: Gutenprint and Epson ESC/P-R (Epson, Canon and other inkjets), and drivers for
+  many Brother, Samsung, Xerox, small HP and label printers. Nothing to install first, and an update doesn't have to
+  download them again.
+
 Already running the original hub? See [Switching from the original](#switching-from-the-original).
 
 ## How it fits together
@@ -101,7 +107,7 @@ PrintScan Hub mostly wires together existing open-source projects. Many thanks t
 | Project | Used for |
 |---|---|
 | [CUPS](https://openprinting.github.io/cups/) + [cups-filters](https://github.com/OpenPrinting/cups-filters) | Print server, print queues, IPP sharing, converting documents for printers |
-| [OpenPrinting](https://openprinting.github.io/) drivers: [HPLIP](https://developers.hp.com/hp-linux-imaging-and-printing), Foomatic, `printer-driver-*` | The roughly 17,000 printer drivers included out of the box |
+| [OpenPrinting](https://openprinting.github.io/) drivers: [HPLIP](https://developers.hp.com/hp-linux-imaging-and-printing), Foomatic, `printer-driver-*` | The roughly 22,000 printer drivers included out of the box |
 | [scanservjs](https://github.com/sbs20/scanservjs) by [sbs20](https://github.com/sbs20) | The web scanning interface (Scan page) |
 | [SANE](http://www.sane-project.org/) + [sane-airscan](https://github.com/alexpevzner/sane-airscan) | Talking to scanners; driver-free network scanning over eSCL/WSD |
 | [Flask](https://flask.palletsprojects.com/), [gunicorn](https://gunicorn.org/), [pycups](https://github.com/OpenPrinting/pycups) | The hub's web portal and its connection to CUPS |
@@ -140,7 +146,7 @@ Debian-based too), whatever distribution the host runs. Docker only needs the ho
 runs the same on Fedora, RHEL, Rocky, Alma, Arch or openSUSE. What that means:
 
 - **Drivers are Debian packages.** Upload a vendor's **`.deb`** download, not its `.rpm`, and
-  install extra drivers by their Debian names (`printer-driver-brlaser`, not Fedora's package names). This
+  install extra drivers by their Debian names (`printer-driver-dymo`, not Fedora's package names). This
   applies on every host, because the drivers live inside the container.
 - **`scripts/linux-host.sh prepare` only knows Debian-family hosts.** Do its steps by hand:
   - stop the host's CUPS: `sudo systemctl disable --now cups cups-browsed`
@@ -309,11 +315,19 @@ and testing, up to three rounds. After that it tells you to let the printer rest
 
 ### Finding and installing a driver
 
-The image already has HPLIP, Foomatic and the OpenPrinting PPDs (about 17,000 drivers). Search for yours under **Admin → Add a printer → Driver → Search installed drivers…**
-before installing anything.
+The image already has about 22,000 drivers. Search for yours under **Admin → Add a printer → Driver → Search installed drivers…**
+before installing anything. These are included:
 
-**Gutenprint isn't included**, and many Epson and Canon inkjets need it. If yours isn't found, install the package
-`printer-driver-gutenprint` under **Admin → Drivers → Already know the Debian package name?**, then search again.
+| Driver package | For |
+|---|---|
+| Gutenprint | many Epson, Canon and other inkjets |
+| Epson ESC/P-R (`escpr`) | Epson inkjets |
+| HPLIP | HP |
+| `brlaser` | Brother lasers |
+| `splix` | Samsung and Xerox lasers |
+| `foo2zjs` | small HP, Konica Minolta and other lasers (some, like the HP LaserJet 1020, also need a firmware file) |
+| `ptouch` | Brother label printers |
+| Foomatic and OpenPrinting PPDs | many older models of all makes |
 
 If your printer isn't covered, there are three ways to add a driver. All three are
 **remembered in `drivers/printer/` and re-installed automatically** whenever the
@@ -323,7 +337,7 @@ container is rebuilt or updated:
    install script.
 2. **Debian package**: Admin → Drivers → *Find an open-source driver*, type the make and model, then click
    **Install** next to a matching package marked *not installed*. If you already know the name (e.g.
-   `printer-driver-brlaser`), use *Already know the Debian package name?* under it: it looks the names up first and
+   `printer-driver-dymo`), use *Already know the Debian package name?* under it: it looks the names up first and
    shows what each one is before you confirm.
 3. **Drop files in the folder**, then click *Re-install all* (or restart the container):
 
@@ -339,7 +353,7 @@ From a shell:
 
 ```bash
 docker exec printscan-hub hub-driver search brother
-docker exec printscan-hub hub-driver apt printer-driver-brlaser
+docker exec printscan-hub hub-driver apt printer-driver-dymo
 docker exec printscan-hub hub-driver add /drivers/debs/mfcl2710dwpdrv-4.0.0-1.i386.deb
 docker exec printscan-hub hub-driver list
 ```
@@ -575,7 +589,7 @@ Set `AVAHI=off` to turn discovery off.
 |---|---|---|---|---|---|---|
 | Brother MFC-L3780CDW | Network (Wi-Fi/Ethernet) | `everywhere` (no driver) | ✅ text, Word (.docx), test page | ➖ | ✅ live CMYK levels | Added by IP address on Docker Desktop. On the Raspberry Pi 2: auto-discovered and added by its `.local` name, test page ✅ (about 40 s from Print to done) |
 | HP ENVY Photo 7100 | USB, via `ipp-usb` on a Debian 13 host | `everywhere` (no driver), URI `ipp://localhost:60000/ipp/print` | ✅ test page (Print page button) | ➖ | ✅ tri-color + black ink; "Photo tray empty" shown per tray | Also on Wi-Fi; no Settings link when reached over USB. One early test page was reported "completed" by the printer but never came out, right as it flagged its empty photo tray |
-| Epson L130 | USB, directly (`usb://` address) on a Debian 13 host | Gutenprint (`printer-driver-gutenprint`, installed from the Admin page) | ✅ test page | ➖ | ➖ ink levels not reported | Nozzle care pages ✅. Too old for `everywhere` |
+| Epson L130 | USB, directly (`usb://` address) on a Debian 13 host | Gutenprint (included) | ✅ test page | ➖ | ➖ ink levels not reported | Nozzle care pages ✅. Too old for `everywhere` |
 
 ### Scanners
 
