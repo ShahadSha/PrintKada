@@ -17,18 +17,22 @@
     <div class="print-doc">
       <label for="file">File <span class="pill" style="font-weight:500">max {{ max_mb }} MB</span></label>
       <div class="filebox" id="filebox">
-        <input id="file" type="file" name="file" required accept="{{ accepted|join(',') }}" data-max-mb="{{ max_mb }}">
+        <input id="file" type="file" name="file" required multiple accept="{{ accepted|join(',') }}" data-max-mb="{{ max_mb }}">
         <div class="filebox-empty" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
-          <span><u>Choose a file</u><span class="can-drop"> or drop it here</span></span>
+          <span><u>Choose files</u><span class="can-drop"> or drop them here</span></span>
           <span class="small muted">PDF, pictures, text{% if has_office %}, Word, Excel or PowerPoint{% endif %}</span>
         </div>
-        <div class="filebox-file" hidden>
+        <div id="file-list"></div>
+        <div class="filebox-more small" id="file-more" aria-hidden="true" hidden><u>Add more files</u></div>
+        <template id="file-row"><div class="filebox-file">
           <span class="filebox-type" aria-hidden="true"></span>
-          <div class="filebox-name"><strong></strong><div class="size-hint small muted" aria-live="polite"></div></div>
-          <button type="button" class="sm secondary" id="file-remove">Remove</button>
-        </div>
+          <div class="filebox-name"><strong></strong><div class="size-hint small" aria-live="polite"></div></div>
+          <button type="button" class="sm secondary file-up" title="Move up" aria-label="Move up">↑</button>
+          <button type="button" class="sm secondary file-down" title="Move down" aria-label="Move down">↓</button>
+          <button type="button" class="sm secondary file-remove">Remove</button>
+        </div></template>
       </div>
       <div class="preview" id="preview" hidden>
         <div class="upload-line"><strong id="preview-title" aria-live="polite"></strong>
@@ -58,6 +62,12 @@
     </div>
 
     <div class="print-set">
+      <div data-js hidden>
+        <label for="preset">Settings</label>
+        <div class="preset"><select id="preset"></select>
+          <button type="button" class="sm secondary" id="preset-save" title="Save these settings under a name, in this browser">Save…</button>
+          <button type="button" class="sm secondary" id="preset-delete" hidden>Delete</button></div>
+      </div>
       <label for="printer">Printer</label>
       <select id="printer" name="printer" required>
         {% for p in printers %}
@@ -86,7 +96,35 @@
           {% for n in (2, 4, 6, 9, 16) %}<option value="{{ n }}">{{ n }} pages per sheet</option>{% endfor %}
           <option value="booklet" data-js hidden disabled>Booklet, to fold in the middle</option>
           <option value="mini" data-js hidden disabled>Mini book, folded from one sheet</option>
+          <option value="photos" data-js hidden disabled>Photos in exact sizes</option>
+          <option value="poster" data-js hidden disabled>Poster over several sheets</option>
         </select>
+        <div data-row data-js hidden>
+          <label for="poster">Poster size</label>
+          <select id="poster" name="poster">
+            <option value="4">4 sheets (2 × 2)</option>
+            <option value="2">2 sheets</option>
+            <option value="9">9 sheets (3 × 3)</option>
+            <option value="16">16 sheets (4 × 4)</option>
+          </select></div>
+        <div data-row data-js hidden>
+          <label for="photo">Photo size</label>
+          <select id="photo" name="photo">
+            <option value="100x150">10 × 15 cm</option>
+            <option value="90x130">9 × 13 cm</option>
+            <option value="130x180">13 × 18 cm</option>
+            <option value="60x90">6 × 9 cm (wallet)</option>
+            <option value="35x45" data-face>Passport 35 × 45 mm</option>
+            <option value="50.8x50.8" data-face>Passport 2 × 2 in (US, India)</option>
+          </select></div>
+        <div data-row data-js hidden>
+          <label for="many">How many</label>
+          <select id="many" name="many">
+            {% for n in (1, 2, 4, 6, 8) %}<option value="{{ n }}">{{ n }} of each</option>{% endfor %}
+            <option value="0">A full sheet of each</option>
+          </select></div>
+        <div data-row data-js hidden class="checks">
+          <label><input type="checkbox" name="cut" value="1" checked> Lines to cut along</label></div>
         <div data-row data-js hidden>
           <label for="bundle">Fold</label>
           <select id="bundle" name="bundle">
@@ -105,6 +143,12 @@
             <option value="one-sided">One side</option>
             <option value="two-sided-long-edge">Both sides, flip on long edge</option>
             <option value="two-sided-short-edge">Both sides, flip on short edge</option>
+          </select></div>
+        <div data-row data-js hidden>
+          <label for="batch">Sheets at a time</label>
+          <select id="batch" name="batch">
+            <option value="0">All at once</option>
+            {% for n in (10, 20, 30, 40, 50, 100) %}<option value="{{ n }}">{{ n }}, then load more paper</option>{% endfor %}
           </select></div>
       </div>
       <details class="more"><summary>More options</summary>
@@ -125,6 +169,11 @@
               <option value="portrait" data-js hidden disabled>Portrait</option>
               <option value="landscape">Landscape</option>
             </select></div>
+          <div data-row data-js hidden><label for="holes">Margin for hole punching</label>
+            <select id="holes" name="holes">
+              <option value="0">None</option>
+              {% for n in (10, 15, 20, 25) %}<option value="{{ n }}">{{ n }} mm</option>{% endfor %}
+            </select></div>
           <div data-row data-js hidden><label for="order">Page order on a sheet</label>
             <select id="order" name="order">
               <option value="across">Across, then down</option>
@@ -141,6 +190,7 @@
               <option value="pages">Page by page (1,1, 2,2, 3,3)</option>
             </select></div>
           <div class="checks">
+            <label><input type="checkbox" name="skip" value="1"> Leave out blank pages</label>
             <label><input type="checkbox" name="borderless" value="1"> No white border</label>
             <label data-row><input type="checkbox" name="lines" value="1"> Line around each page</label>
             <label><input type="checkbox" name="reverse" value="1"> Last page first</label>
@@ -161,7 +211,13 @@
       <div class="small muted" id="upload-detail"></div>
     </div>
     <div class="upload turn" id="turn" role="status" hidden>
-      <strong>The fronts are on their way. Now the backs:</strong>
+      <strong id="turn-title" aria-live="polite"></strong>
+      <div id="turn-more">
+      <ol>
+        <li>Wait until the backs have come out, then put the finished sheets aside. Keep the parts in order.</li>
+        <li>Load <span id="turn-load"></span> of blank paper.</li>
+      </ol></div>
+      <div id="turn-backs">
       <ol>
         <li>Wait until <span id="turn-count"></span> have come out.</li>
         <li>Turn the whole stack over, like turning a page in a book.</li>
@@ -173,6 +229,7 @@
       </div>
       <p class="small muted">Printers stack paper in different ways, so try it with a short document first. If the backs land on the wrong
         sheets or upside down, tick the matching box next time. This browser remembers it for this printer.</p>
+      </div>
       <div class="actions"><button type="button" id="turn-go">Print the backs</button>
         <button type="button" class="secondary" id="turn-stop">Stop here</button></div>
     </div>
@@ -185,7 +242,7 @@
     <canvas></canvas>
   </dialog>
   <script type="application/json" id="print-config">{{ {"accepted": accepted, "settings": url_for('printer_print_settings', printer='x')[:-1],
-    "open": url_for('print_open'), "discard": url_for('print_discard'), "pdfjs": url_for('static', filename='pdfjs/')}|tojson }}</script>
+    "maxMb": max_mb, "maxFiles": max_files, "open": url_for('print_open'), "discard": url_for('print_discard'), "pdfjs": url_for('static', filename='pdfjs/')}|tojson }}</script>
   <script src="{{ url_for('static', filename='print.js', v=script_version) }}" defer></script>
   {% endif %}
 </div>

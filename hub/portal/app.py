@@ -1063,7 +1063,7 @@ def print_page():
         printers, jobs, err = [], [], f"Cannot reach CUPS: {e}"
     return render_template("print.html", printers=printers, jobs=jobs, error=err,
                            scanners=list_scanners(),
-                           accepted=sorted(ACCEPTED), has_office=HAS_OFFICE,
+                           accepted=sorted(ACCEPTED), max_files=MAX_FILES, has_office=HAS_OFFICE,
                            script_version=int(os.path.getmtime(os.path.join(app.static_folder, "print.js"))))
 
 
@@ -1283,11 +1283,8 @@ def layout_options():
     return options
 
 
-def uploaded_name():
-    """Checked name of the file in the Print form."""
-    f = request.files.get("file")
-    if not f or not f.filename:
-        raise PrintProblem("Choose a file to print.")
+def uploaded_name(f):
+    """Checked name of a file in the Print form."""
     filename = secure_filename(f.filename) or "document"
     ext = Path(filename).suffix.lower()
     if ext not in ACCEPTED:
@@ -1295,10 +1292,10 @@ def uploaded_name():
     return filename
 
 
-def save_upload(filename, folder):
-    """Save the uploaded file, as PDF if it's an Office file. Returns its path."""
+def save_upload(f, filename, folder):
+    """Save an uploaded file, as PDF if it's an Office file. Returns its path."""
     path = folder / filename
-    request.files["file"].save(path)
+    f.save(path)
     path.chmod(0o644)                        # the folder itself is private
     if path.suffix.lower() not in OFFICE:
         return path
@@ -1339,24 +1336,44 @@ def as_pdf(path, printer):
     return pdf
 
 
+def flat_pdf(path, folder):
+    """The PDF with form fields and notes made part of the page, like the print system does it."""
+    ready = folder / "ready.pdf"
+    ready.unlink(missing_ok=True)
+    try:
+        flat = uploads.run("qpdf", "--warning-exit-0", "--generate-appearances", "--flatten-annotations=print", path, ready)
+    except subprocess.TimeoutExpired:
+        return path
+    return ready if flat.returncode == 0 and ready.exists() else path
+
+
+def join_documents(docs, printer):
+    """Several files as one document, kept like an upload."""
+    parts = [flat_pdf(as_pdf(d["path"], printer), d["folder"]) for d in docs]
+    filename = f"{docs[0]['filename']} and {len(docs) - 1} more"
+    upload, folder = uploads.new_folder()
+    try:
+        path = folder / "document.pdf"
+        run_sheets("join", path, *parts)
+        uploads.keep(folder, path, filename, upload_owner())
+    except BaseException:
+        uploads.drop(folder)
+        raise
+    return {"id": upload, "folder": folder, "path": path, "filename": filename, "new": True}
+
+
 def make_sheets(path, folder, printer, offers, options):
     """Build the sheets the browser planned. Returns the PDF to print and the options to print it with."""
     paper = next((p for p in offers["papers"] if p["id"] == options.get("PageSize")), None)
     if not paper:
         raise PrintProblem("This printer doesn't have that paper size. Reload the page and choose again.")
-    plan, ready, target = folder / "plan.json", folder / "ready.pdf", folder / "sheets.pdf"
+    plan, target = folder / "plan.json", folder / "sheets.pdf"
     try:
         plan.write_text(json.dumps(sheets.read_plan(request.form["plan"], paper)))
     except sheets.SheetError as e:
         raise PrintProblem(str(e))
-    path = as_pdf(path, printer)
-    # Form fields and notes become part of the page, like the print system does it.
-    try:
-        flat = uploads.run("qpdf", "--warning-exit-0", "--generate-appearances", "--flatten-annotations=print", path, ready)
-    except subprocess.TimeoutExpired:
-        flat = None
-    run_sheets("build", ready if flat and flat.returncode == 0 and ready.exists() else path, plan, target)
-    ready.unlink(missing_ok=True)
+    run_sheets("build", flat_pdf(as_pdf(path, printer), folder), plan, target)
+    (folder / "ready.pdf").unlink(missing_ok=True)
     options["print-scaling"] = "none"        # the pages are in place already
     if offers["exact"]:
         options["StpiShrinkOutput"] = "Crop"         # Gutenprint: don't squeeze the sheet to fit its margins
@@ -1382,50 +1399,87 @@ def upload_owner():
     return hashlib.sha256(csrf_token().encode()).hexdigest()
 
 
-def receive_upload():
-    """The file to print: a new upload, or one the hub still has. None if it's gone."""
+def receive_uploads():
+    """The files to print, in order: new uploads and ones the hub still has. None if one of those is gone."""
+    files = [f for f in request.files.getlist("file") if f.filename]
     if request.form.get("upload"):
-        return uploads.find(request.form["upload"], upload_owner())
-    filename = uploaded_name()
-    upload, folder = uploads.new_folder()
-    try:
-        path = save_upload(filename, folder)
-        uploads.keep(folder, path, filename, upload_owner())
-    except BaseException:
-        uploads.drop(folder)
-        raise
-    return {"id": upload, "folder": folder, "path": path, "filename": filename}
+        order, files = [request.form["upload"]], []
+    else:
+        # The page's list: the id of a file the hub has, or null for the next uploaded one.
+        try:
+            order = json.loads(request.form.get("parts") or "null") or [None] * len(files)
+            if not isinstance(order, list) or order.count(None) != len(files) or not all(x is None or isinstance(x, str) for x in order):
+                raise ValueError
+        except ValueError:
+            raise PrintProblem("The files didn't arrive correctly. Reload the page and try again.")
+    if not order:
+        raise PrintProblem("Choose a file to print.")
+    if len(order) > MAX_FILES:
+        raise PrintProblem(f"That's more than {MAX_FILES} files. Print them in smaller groups.")
+    names = [uploaded_name(f) for f in files]
+    found = [x and uploads.find(x, upload_owner()) for x in order]
+    if any(x and not kept for x, kept in zip(order, found)):
+        return None
+    new = iter(zip(files, names))
+    for i, kept in enumerate(found):
+        if kept:
+            continue
+        f, filename = next(new)
+        upload, folder = uploads.new_folder()
+        found[i] = {"id": upload, "folder": folder, "filename": filename, "new": True}
+        try:
+            found[i]["path"] = save_upload(f, filename, folder)
+            uploads.keep(folder, found[i]["path"], filename, upload_owner())
+        except BaseException:
+            drop_uploads(found)
+            raise
+    return found
 
 
+def drop_uploads(docs, only_new=True):
+    for d in docs:
+        if d and (d.get("new") or not only_new):
+            uploads.drop(d["folder"])
+
+
+MAX_FILES = 30                                   # in one print job
 EXPIRED = {"ok": False, "expired": True}         # the page uploads the file again
 
 
 @app.post("/print")
 def print_file():
-    kept = None
-    keep = bool(request.form.get("keep"))        # the back sides follow, once the paper is turned over
+    docs, kept = [], None
+    keep = bool(request.form.get("keep"))        # more follows: the back sides, once the paper is turned over
     try:
         printer = request.form.get("printer", "")
         offers = print_settings(printer)
         options = print_options(offers)
-        if not (offers and request.form.get("plan")):
+        planned = offers and request.form.get("plan")
+        if not planned:
             options.update(layout_options())
-        kept = receive_upload()
-        if not kept:
+        docs = receive_uploads() or []
+        if not docs:
             return EXPIRED
-        path = kept["path"]
-        if offers and request.form.get("plan"):
-            path, options = make_sheets(path, kept["folder"], printer, offers, options)
-        done = send_to_printer(printer, path, kept["filename"], options)
+        if planned:
+            kept = docs[0] if len(docs) == 1 else join_documents(docs, printer)
+            path, options = make_sheets(kept["path"], kept["folder"], printer, offers, options)
+            done = send_to_printer(printer, path, kept["filename"], options)
+        else:
+            for d in docs:
+                done = send_to_printer(printer, d["path"], d["filename"], options)
+            if len(docs) > 1:
+                done = f"Sent {len(docs)} files to {printer}."
         if keep:
-            return {"ok": True, "upload": kept["id"]}
+            drop_uploads([d for d in docs if d is not kept])
+            return {"ok": True, "upload": kept["id"] if kept else ""}
+        drop_uploads([*docs, kept], only_new=False)
         flash(done, "ok")
     except PrintProblem as e:
-        if keep or request.form.get("upload"):
-            return {"ok": False, "error": str(e), "upload": kept["id"] if kept else ""}
+        again = kept if keep or request.form.get("upload") else None
+        drop_uploads([d for d in [*docs, kept] if d is not again])
+        if again:
+            return {"ok": False, "error": str(e), "upload": again["id"]}
         flash(str(e), "error")
-    if kept:
-        uploads.drop(kept["folder"])
     return upload_reply(redirect(url_for("print_page")))
 
 
@@ -1434,9 +1488,10 @@ def print_open():
     """Convert a file the browser can't show itself. The page loads the PDF from the address in the answer."""
     kept = None
     try:
-        kept = receive_upload()
-        if not kept:
+        docs = receive_uploads()
+        if not docs:
             return EXPIRED
+        kept = docs[0]
         pdf = as_pdf(kept["path"], request.form.get("printer", ""))
         uploads.keep(kept["folder"], pdf, kept["filename"], upload_owner())
     except PrintProblem as e:
@@ -1458,9 +1513,10 @@ def print_open_pdf(upload):
 
 @app.post("/print/discard")
 def print_discard():
-    kept = uploads.find(request.form.get("upload", ""), upload_owner())
-    if kept:
-        uploads.drop(kept["folder"])
+    for upload in request.form.getlist("upload")[:MAX_FILES + 1]:
+        kept = uploads.find(upload, upload_owner())
+        if kept:
+            uploads.drop(kept["folder"])
     return {"ok": True}
 
 

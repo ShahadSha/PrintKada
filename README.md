@@ -43,9 +43,14 @@ On the **Print** page:
 - **Preview before printing**: the pages appear as soon as you choose a file, the way they will come out on that printer's
   paper. They're drawn in your browser, so the hub has nothing to do until you press *Print* (only Word, Excel, PowerPoint,
   text and TIFF files are converted on the hub first).
-- **Choose pages by clicking them**, or type a range like `1-3,5`.
+- **Choose pages by clicking them**, or type a range like `1-3,5`. *Leave out blank pages* finds the empty ones for you.
+- **Several files at once**: put them in order and print them as one document, up to 30 files.
+- **Remembers your settings**: each printer starts with the ones you used last. Pick *Draft* or *Photo*, or save your own
+  presets. They're kept in your browser, not on the hub.
+- **Photos in exact sizes**: 10 × 15 cm, passport and others, as many as fit on a sheet, with lines to cut along.
+- **Posters**: one page over 2, 4, 9 or 16 sheets to glue together.
 - **The settings you know from other print dialogs**: several pages per sheet, booklets, mini books, fit / actual size / fill /
-  custom %, orientation, both sides, page order, and the paper sizes, paper types, trays and qualities of the chosen printer. They come
+  custom %, orientation, both sides, page order, a margin for hole punching, and the paper sizes, paper types, trays and qualities of the chosen printer. They come
   from its driver, so every printer shows its own.
 - **Both sides on printers that can't turn the paper**: the hub prints the fronts, tells you how to put the stack back, and
   prints the backs. See [Booklets and printing on both sides](#booklets-and-printing-on-both-sides).
@@ -279,6 +284,9 @@ Printers that can print on both sides do it by themselves. For the others, *Both
 1. Press **Print**. The hub prints the fronts.
 2. When all sheets are out, turn the whole stack over like the page of a book, and put it back with the same edge going in first.
 3. Press **Print the backs**.
+
+**More sheets than the tray holds?** Set *Sheets at a time*. The hub then prints the fronts and backs of the first part, asks
+you to load more paper, and goes on with the next part. Keep the page open until the last part is printed.
 
 Printers stack paper differently, so try it with 3 or 4 pages first. If the backs land on the wrong sheets or upside down, tick
 *Print the backs in the opposite order* or *Turn the backs upside down* next time. Your browser remembers it for that printer.

@@ -12,7 +12,7 @@
   const $ = id => document.getElementById(id), fields = form.elements;
   const cfg = JSON.parse($('print-config').textContent);
   const input = $('file'), box = $('filebox'), area = form.querySelector('.print-fields'), button = form.querySelector('.primary-action');
-  const empty = box.querySelector('.filebox-empty'), card = box.querySelector('.filebox-file'), hint = box.querySelector('.size-hint');
+  const empty = box.querySelector('.filebox-empty'), rows = $('file-list'), more = $('file-more');
   const panel = $('upload'), bar = panel.querySelector('.upload-bar'), title = $('upload-title'), detail = $('upload-detail');
   const cancel = $('upload-cancel'), error = $('upload-error');
   const preview = $('preview'), grid = $('preview-pages'), note = $('preview-note'), view = $('sheet-view');
@@ -20,10 +20,9 @@
 
   let printer = null;            // what the chosen printer offers; null for one without a driver
   let ready = false;             // printer settings have arrived
-  let doc = null;                // the open document: {count, size(n), draw(n, pixels)}
-  let plain = false;             // the browser can't show this file: print it without a plan
-  let opening = 0;               // counts opened files, to ignore answers for an earlier one
-  let kept = null;               // id of the file the hub still has
+  let parts = [];                // the files, in order: {file, doc, kept: id if the hub has it, bad: why it can't be printed, plain: no preview}
+  let doc = null;                // all of them as one document: {count, size(n), draw(n, pixels), picture(n), part(n), number(n)}
+  let kept = null;               // id of the whole document, while the hub has it
   let chosen = new Set();        // page numbers to print
   let mode = 'pages';            // or 'sheets'
   let tiles = [], sides = [];
@@ -37,14 +36,25 @@
 
   // ------------------------------------------------------------ layout ---
   /* pages: page numbers in order. size(n): [width, height] of a page in points.
-     Returns the printed sides: {w, h, edges, turned, pages: [{n, turn, x, y, w, h, clip}]}. x and y count from the
+     Returns the printed sides: {w, h, edges, turned, pages: [{n, turn, x, y, w, h, clip}], marks: lines to cut along}. x and y count from the
      top left corner of the sheet the way it is read; turned: the sheet lies sideways in the printer. */
+  const MM = 72 / 25.4;
   function makePlan(pages, size, set) {
     const face = turned => {
       const [l, t, r, b] = set.edges;
-      return turned ? {w: set.h, h: set.w, edges: [b, l, t, r], turned, pages: []} : {w: set.w, h: set.h, edges: [l, t, r, b], turned, pages: []};
+      const f = turned ? {w: set.h, h: set.w, edges: [b, l, t, r]} : {w: set.w, h: set.h, edges: [l, t, r, b]};
+      Object.assign(f, {turned, pages: [], marks: [], room: [...f.edges], open: {x: 0, y: 0, w: f.w, h: f.h}});
+      if (set.holes) {                                                 // always the same edge of the paper, so on the back it's the other side
+        const upright = (f.w <= f.h) === (set.edge === 'long'), back = set.both && sides.length % 2 === 1;
+        const at = (upright ? 0 : 1) + ((set.rtl && set.each > 1) !== back ? 2 : 0);
+        f.room[at] = Math.max(f.room[at], set.holes);
+        if (upright) f.open.w -= set.holes; else f.open.h -= set.holes;
+        if (at === 0) f.open.x = set.holes;
+        if (at === 1) f.open.y = set.holes;
+      }
+      return f;
     };
-    const inside = f => ({x: f.edges[0], y: f.edges[1], w: f.w - f.edges[0] - f.edges[2], h: f.h - f.edges[1] - f.edges[3]});
+    const inside = f => ({x: f.room[0], y: f.room[1], w: f.w - f.room[0] - f.room[2], h: f.h - f.room[1] - f.room[3]});
     const wide = set.w > set.h, sides = [];
 
     function place(f, n, cell, scale, mayTurn) {
@@ -53,11 +63,12 @@
       const fit = Math.min(cell.w / w, cell.h / h);
       let s = fit;
       if (scale !== 'fit') {
-        const real = doc && doc.picture ? fit : 1;                     // a picture has no size of its own: 100% fits the paper
+        const real = doc && doc.picture(n) ? fit : 1;                     // a picture has no size of its own: 100% fits the paper
         if (scale === 'shrink') s = Math.min(real, fit);
         else {
-          clip = cell = {x: 0, y: 0, w: f.w, h: f.h};
-          s = scale === 'fill' ? Math.max(f.w / w, f.h / h) : scale === 'custom' ? real * set.percent / 100 : real;
+          cell = f.open;
+          clip = scale === 'fill' ? cell : {x: 0, y: 0, w: f.w, h: f.h};
+          s = scale === 'fill' ? Math.max(cell.w / w, cell.h / h) : scale === 'custom' ? real * set.percent / 100 : real;
         }
       }
       f.pages.push({n, turn, w: w * s, h: h * s, x: cell.x + (cell.w - w * s) / 2, y: cell.y + (cell.h - h * s) / 2, clip});
@@ -88,6 +99,45 @@
           const row = where[k] >> 2, col = set.rtl ? 3 - where[k] % 4 : where[k] % 4;
           place(f, n, {x: col * cw + gx, y: row * ch + gy, w: cw - 2 * gx, h: ch - 2 * gy}, 'fit', false);
           if (!row) f.pages[f.pages.length - 1].turn = 2;
+        });
+        sides.push(f);
+      }
+    } else if (set.poster) {
+      // One page over several sheets. Neighbors share a strip, so they can be cut and glued.
+      pages.forEach(n => {
+        const [w, h] = size(n), lying = w > h, side = Math.sqrt(set.poster), strip = 10 * MM;
+        const cols = set.poster === 2 ? (lying ? 2 : 1) : side, rows = set.poster === 2 ? 3 - cols : side;
+        const turned = (set.poster === 2 ? !lying : lying) !== wide, a = inside(face(turned));
+        const W = cols * a.w - (cols - 1) * strip, H = rows * a.h - (rows - 1) * strip, s = Math.min(W / w, H / h);
+        for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) {
+          const f = face(turned), x = a.x + (W - w * s) / 2 - col * (a.w - strip), y = a.y + (H - h * s) / 2 - row * (a.h - strip);
+          f.pages.push({n, turn: 0, x, y, w: w * s, h: h * s, clip: a});
+          if (set.cut && col) f.marks.push([a.x + 2 * MM, a.y, a.x + 2 * MM, a.y + a.h]);
+          if (set.cut && row) f.marks.push([a.x, a.y + 2 * MM, a.x + a.w, a.y + 2 * MM]);
+          f.name = (pages.length > 1 ? 'Page ' + n + ', row ' : 'Row ') + (row + 1) + ', column ' + (col + 1);
+          f.fine = Math.max(cols, rows);
+          sides.push(f);
+        }
+      });
+    } else if (set.photo) {
+      // Exact sizes, as many as fit, cut to shape from the middle.
+      const [pw, ph] = set.photo, gap = 2 * MM, fits = (room, one) => Math.max(0, Math.floor((room + gap) / (one + gap) + 1e-6));
+      let best = null;
+      for (const turned of [false, true]) {
+        const a = inside(face(turned)), cols = fits(a.w, pw), rows = fits(a.h, ph);
+        if (cols * rows > (best ? best.per : 0)) best = {turned, cols, rows, per: cols * rows};
+      }
+      if (!best) return sides;
+      const all = [].concat(...pages.map(n => Array(set.many || best.per).fill(n)));
+      for (let i = 0; i < all.length; i += best.per) {
+        const f = face(best.turned), a = inside(f), w0 = best.cols * (pw + gap) - gap, h0 = best.rows * (ph + gap) - gap;
+        all.slice(i, i + best.per).forEach((n, k) => {
+          const x = a.x + (a.w - w0) / 2 + k % best.cols * (pw + gap), y = a.y + (a.h - h0) / 2 + Math.floor(k / best.cols) * (ph + gap);
+          let [w, h] = size(n), turn = 0;
+          if (w > h && !set.face) { turn = 3; [w, h] = [h, w]; }       // lay it down; faces stay upright
+          const s = Math.max(pw / w, ph / h);
+          f.pages.push({n, turn, w: w * s, h: h * s, x: x + (pw - w * s) / 2, y: y + (ph - h * s) / 2, clip: {x, y, w: pw, h: ph}});
+          if (set.cut) f.marks.push([x, y, x + pw, y], [x, y + ph, x + pw, y + ph], [x, y, x, y + ph], [x + pw, y, x + pw, y + ph]);
         });
         sides.push(f);
       }
@@ -130,17 +180,29 @@
   }
 
   function settings() {
-    const paper = printer.papers.find(p => p.id === fields.paper.value) || printer.papers[0];
-    const booklet = fields.layout.value === 'booklet', mini = fields.layout.value === 'mini';
-    const both = booklet || (!mini && fields.sides.value !== 'one-sided');
+    const paper = printer.papers.find(p => p.id === fields.paper.value) || printer.papers[0], layout = fields.layout.value;
+    const booklet = layout === 'booklet', both = booklet || (+layout > 0 && fields.sides.value !== 'one-sided'), byHand = both && !printer.duplex;
     return {
       paper, w: paper.w, h: paper.h, edges: printer.borderless && fields.borderless.checked ? [0, 0, 0, 0] : paper.edges,
-      booklet, mini, each: booklet ? 2 : mini ? 8 : +fields.layout.value, bundle: +fields.bundle.value, space: +fields.space.value * 72 / 25.4, both,
-      edge: booklet || fields.sides.value === 'two-sided-short-edge' ? 'short' : 'long', byHand: both && !printer.duplex,
+      each: +layout || 0, booklet, bundle: +fields.bundle.value, space: +fields.space.value * MM, mini: layout === 'mini',
+      poster: layout === 'poster' ? +fields.poster.value : 0, cut: fields.cut.checked,
+      photo: layout === 'photos' ? fields.photo.value.split('x').map(x => x * MM) : null, many: +fields.many.value,
+      face: fields.photo.selectedOptions[0].hasAttribute('data-face'), holes: +layout ? +fields.holes.value * MM : 0,
+      both, edge: booklet || fields.sides.value === 'two-sided-short-edge' ? 'short' : 'long', byHand, batch: byHand ? +fields.batch.value : 0,
       scale: fields.scale.value, percent: Math.max(10, Math.min(400, +fields.percent.value || 100)), orient: fields.orient.value,
       down: fields.order.value === 'down', rtl: fields.rtl.checked, lines: fields.lines.checked, reverse: fields.reverse.checked,
       copies: Math.max(1, Math.min(99, parseInt(fields.copies.value, 10) || 1)),
     };
+  }
+  /* Both sides by hand: the sheets, [front, back], in portions the tray can hold. */
+  function portions(set) {
+    let sheets = [];
+    for (let i = 0; i < sides.length; i += 2) sheets.push([sides[i], sides[i + 1]]);
+    if (!set.batch || sheets.length * set.copies <= set.batch) return {copies: set.copies, runs: [sheets]};
+    const again = Array(set.copies).fill(0), runs = [];
+    sheets = fields.copies_order.value === 'pages' ? [].concat(...sheets.map(s => again.map(() => s))) : [].concat(...again.map(() => sheets));
+    while (sheets.length) runs.push(sheets.splice(0, set.batch));
+    return {copies: 1, runs};
   }
   const list = () => [...chosen].sort((a, b) => a - b);
 
@@ -187,7 +249,7 @@
     try { await img.decode(); } catch (e) { URL.revokeObjectURL(url); throw e; }
     const w = img.naturalWidth, h = img.naturalHeight;
     return {
-      count: 1, picture: true, size: () => [w, h], close: () => URL.revokeObjectURL(url),
+      count: 1, isPicture: true, size: () => [w, h], close: () => URL.revokeObjectURL(url),
       async draw(n, pixels) {
         const s = Math.min(1, pixels / Math.max(w, h)), canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.round(w * s)); canvas.height = Math.max(1, Math.round(h * s));
@@ -222,13 +284,14 @@
   }
 
   // ----------------------------------------------------------- preview ---
+  const fine = (side, pixels) => Math.min(3000, pixels * (side.fine || 1));               // a poster shows only part of its page
   function sketch(canvas, side, pixels, lines) {     // put drawn pages on a sheet; true when none is missing
     const s = pixels / Math.max(side.w, side.h), c = canvas.getContext('2d');
     canvas.width = Math.round(side.w * s); canvas.height = Math.round(side.h * s);
     c.fillStyle = '#fff'; c.fillRect(0, 0, canvas.width, canvas.height);
     let complete = true;
     for (const p of side.pages) {
-      const page = getDrawn(p.n, pixels), sideways = p.turn % 2;
+      const page = getDrawn(p.n, fine(side, pixels)), sideways = p.turn % 2;
       c.save();
       c.scale(s, s);
       c.beginPath(); c.rect(p.clip.x, p.clip.y, p.clip.w, p.clip.h); c.clip();
@@ -238,6 +301,10 @@
       else { complete = false; c.fillStyle = '#eee'; c.fillRect(-w / 2, -h / 2, w, h); }
       c.restore();
       if (lines) { c.strokeStyle = '#999'; c.lineWidth = Math.max(1, s / 2); c.strokeRect(p.x * s, p.y * s, p.w * s, p.h * s); }
+    }
+    if (side.marks) for (const [x, y, x2, y2] of side.marks) {
+      c.strokeStyle = '#737373'; c.lineWidth = Math.max(1, s / 2); c.setLineDash([4 * s, 3 * s]);
+      c.beginPath(); c.moveTo(x * s, y * s); c.lineTo(x2 * s, y2 * s); c.stroke(); c.setLineDash([]);
     }
     const [l, t, r, b] = side.edges.map(e => e * s), w = canvas.width, h = canvas.height;     // the printer can't reach the edges
     c.fillStyle = '#fff';
@@ -249,7 +316,8 @@
     tile.stale = false;
     if (sketch(tile.canvas, tile.side, tile.pixels, tile.lines)) return;
     for (const p of tile.side.pages) {
-      if (!getDrawn(p.n, tile.pixels)) await draw(p.n, tile.pixels, () => current() && tile.visible);
+      const pixels = fine(tile.side, tile.pixels);
+      if (!getDrawn(p.n, pixels)) await draw(p.n, pixels, () => current() && tile.visible);
       if (!current()) return;
       if (!tile.visible) { tile.stale = true; return; }                // painted when it's scrolled back into view
       sketch(tile.canvas, tile.side, tile.pixels, tile.lines);
@@ -316,9 +384,10 @@
 
   /* Show everything again after a change. */
   function update() {
-    if (!doc) { button.disabled = !input.files.length ? false : !plain; return; }
+    if (!parts.length) { button.disabled = false; return; }              // the browser asks for a file then
     if (!ready) return;
-    const set = printer && settings(), pages = list(), several = set && (set.each > 1 || set.both);
+    if (!doc) { button.disabled = !!blocked(); return; }
+    const set = printer && settings(), pages = list(), several = set && (set.each !== 1 || set.both);
     sides = set && pages.length ? makePlan(pages, doc.size, set) : [];
     $('preview-view').hidden = !several;
     if (!several) mode = 'pages';
@@ -333,13 +402,16 @@
     tiles.forEach((tile, i) => {
       if (mode === 'pages') {
         const [w, h] = doc.size(i + 1);
-        tile.side = set && !set.booklet && set.each === 1 ? makePlan([i + 1], doc.size, {...set, both: false})[0]
+        tile.side = set && set.each === 1 ? makePlan([i + 1], doc.size, {...set, both: false})[0]
           : {w, h, edges: [0, 0, 0, 0], pages: [{n: i + 1, turn: 0, x: 0, y: 0, w, h, clip: {x: 0, y: 0, w, h}}]};
         tile.check.checked = chosen.has(i + 1);
-        tile.name.textContent = 'Page ' + (i + 1);
+        const part = doc.part(i + 1);
+        tile.name.textContent = 'Page ' + (i + 1) + (part.blank && part.blank.get(doc.number(i + 1)) ? ' (blank)' : '');
+        tile.el.title = parts.length > 1 ? part.file.name : '';
       } else {
         tile.side = sides[i];
-        tile.name.textContent = 'Sheet ' + (set.both ? Math.floor(i / 2) + 1 + (i % 2 ? ' back' : ' front') : i + 1);
+        tile.el.title = '';
+        tile.name.textContent = tile.side.name || 'Sheet ' + (set.both ? Math.floor(i / 2) + 1 + (i % 2 ? ' back' : ' front') : i + 1);
       }
       tile.lines = !!set && set.lines && (mode === 'sheets' || set.each === 1);
       tile.pixels = pixels;
@@ -362,18 +434,33 @@
     const some = pages.length === doc.count ? plural(doc.count, 'page') : pages.length + ' of ' + plural(doc.count, 'page');
     let text = some, about = '';
     if (set) {
-      const sheets = Math.ceil(sides.length / (set.both ? 2 : 1)) * set.copies;
+      const sheets = Math.ceil(sides.length / (set.both ? 2 : 1)) * set.copies, say = more => { about += (about ? ' ' : '') + more; };
       text += ' on ' + plural(sheets, 'sheet') + ' of ' + set.paper.name + (set.copies > 1 ? ' (' + set.copies + ' copies)' : '');
       if (!pages.length) about = fields.pages.validationMessage || 'No page is chosen. ' + (finger ? 'Tap' : 'Click') + ' the pages you want to print.';
       else if (fields.pages.validationMessage) about = fields.pages.validationMessage;
-      else if (set.byHand && sides.length > 1) about = 'This printer prints one side at a time. The hub prints the fronts, then tells you how to put the paper back for the backs.';
-      if (pages.length && set.booklet && !set.bundle && sides.length > 24)
-        about += (about ? ' ' : '') + sides.length / 2 + ' sheets folded together get thick. Bundles of 4 fold better.';
+      else if (!sides.length) {
+        text = some;
+        about = 'This photo size doesn’t fit on ' + set.paper.name + '. Choose larger paper' +
+          (printer.borderless && !fields.borderless.checked ? ', or “No white border” under More options.' : '.');
+      } else if (set.byHand && sides.length > 1) {
+        const runs = portions(set).runs.length;
+        about = 'This printer prints one side at a time. The hub prints the fronts, then tells you how to put the paper back for the backs.';
+        if (runs > 1) say('It does that in ' + runs + ' parts, so the paper fits in the tray.');
+        else if (sheets > 30 && !set.batch) say('If your tray doesn’t hold ' + sheets + ' sheets, choose “Sheets at a time”.');
+      }
+      if (pages.length && set.booklet && !set.bundle && sides.length > 24) say(sides.length / 2 + ' sheets folded together get thick. Bundles of 4 fold better.');
       if (set.mini && sides.length > 1) about = 'A mini book holds 8 pages, so this makes ' + sides.length + ' of them, one per sheet.';
-    } else about = 'This printer has no driver on the hub, so it gets the file unchanged: page choice and layout don’t apply.';
+      if (set.poster && sides.length) {
+        const {w, h} = sides[0].pages[0];
+        about = 'The finished poster is ' + Math.round(w / MM / 10) + ' × ' + Math.round(h / MM / 10) + ' cm.' +
+          (set.cut ? ' Cut along the dashed lines, then glue each sheet over the edge of the one before it.' : '');
+      }
+    } else about = 'This printer has no driver on the hub, so it gets the file unchanged: page choice and layout don’t apply.' +
+      (parts.length > 1 ? ' Each file is printed separately.' : '');
+    if (scanning) about = scanning;
     $('preview-title').textContent = text;
     note.textContent = about; note.hidden = !about;
-    button.disabled = !!set && (!pages.length || !!fields.pages.validationMessage);
+    button.disabled = !!blocked() || (!!set && (!sides.length || !!fields.pages.validationMessage));
     document.getElementById('preview-view').setAttribute('aria-label', names[mode]);
   }
 
@@ -390,7 +477,7 @@
     canvas.style.width = 'min(100%, calc((96vh - 90px) * ' + tile.side.w / tile.side.h + '))';
     const show = () => { if (view.open && at === number) return sketch(canvas, tile.side, pixels, tile.lines); };
     if (show()) return;
-    tile.side.pages.forEach(p => draw(p.n, pixels, () => view.open && at === number).then(show));
+    new Set(tile.side.pages.map(p => p.n)).forEach(n => draw(n, fine(tile.side, pixels), () => view.open && at === number).then(show));
   }
   $('sheet-prev').addEventListener('click', () => zoom(at - 1));
   $('sheet-next').addEventListener('click', () => zoom(at + 1));
@@ -416,7 +503,94 @@
     choices.forEach(c => (c.group || select).append(new Option(c.name, c.id)));
     select.value = choices.some(c => c.id === old) ? old : value;
   }
-  async function loadPrinter(first) {
+  /* Settings this browser remembers for each printer: the last ones used, and presets people saved. */
+  const CHOICES = ['color', 'paper', 'layout', 'bundle', 'space', 'poster', 'photo', 'many', 'sides', 'batch', 'scale', 'percent', 'orient', 'order',
+                   'holes', 'type', 'quality', 'tray', 'copies_order'], TICKS = ['borderless', 'cut', 'lines', 'reverse', 'rtl', 'skip'];
+  const preset = $('preset'), usual = {};
+  for (const n of CHOICES) usual[n] = n === 'percent' ? '100' : (fields[n].options[0] || {}).value;
+  for (const n of TICKS) usual[n] = fields[n].defaultChecked;
+  const stored = {
+    get(key, otherwise) { try { return JSON.parse(localStorage.getItem(key)) || otherwise; } catch (e) { return otherwise; } },
+    set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch (e) { return false; } },
+  };
+  const own = () => stored.get('print-presets:' + fields.printer.value, {}), last = () => stored.get('print-last:' + fields.printer.value, null);
+  const FAST = [/draft/i, /econom|fast|toner.?sav/i];
+  function normal() {                                // what this printer's driver starts with
+    const all = {...usual, paper: printer.paper};
+    for (const n of ['type', 'tray', 'quality']) all[n] = printer[n] ? printer[n].default : '';
+    return all;
+  }
+  function find(name, ...words) {                    // the driver's own name for something, best match first
+    for (const word of words) {
+      const c = printer[name] && printer[name].choices.find(c => word.test(c.name) || word.test(c.id));
+      if (c) return c.id;
+    }
+    return null;
+  }
+  function presets(selected) {
+    preset.textContent = '';
+    const add = (value, name, to) => { const o = new Option(name, value); (to || preset).append(o); return o; };
+    add('', 'Changed').hidden = true;
+    if (last()) add('last', 'Last used');
+    add('normal', 'Printer defaults');
+    const quick = find('quality', ...FAST);
+    if (quick || printer.color) add('draft', (quick ? 'Draft' : '') + (quick && printer.color ? ', black & white' : printer.color ? 'Black & white' : ''));
+    if (printer.color && find('quality', /photo/i, /best|high/i)) add('photo', 'Photo');
+    const mine = Object.keys(own());
+    if (mine.length) {
+      const group = document.createElement('optgroup');
+      group.label = 'My presets';
+      mine.sort().forEach(name => add('own:' + name, name, group));
+      preset.append(group);
+    }
+    preset.value = selected;
+    $('preset-delete').hidden = !selected.startsWith('own:');
+  }
+  function apply(values) {
+    const start = normal();
+    for (const n of CHOICES) {
+      const select = fields[n], can = v => n === 'percent' || [...select.options].some(o => o.value === v && !o.disabled);
+      if (select.disabled) continue;
+      select.value = values[n] !== undefined && can(values[n]) ? values[n] : start[n];
+    }
+    for (const n of TICKS) fields[n].checked = values[n] !== undefined ? !!values[n] : start[n];
+    mode = several() ? 'sheets' : 'pages';
+  }
+  function applyPreset(name) {
+    apply(name === 'last' ? last() || {} : name.startsWith('own:') ? own()[name.slice(4)] || {}
+      : name === 'draft' ? {quality: find('quality', ...FAST) || undefined, color: printer.color ? 'monochrome' : ''}
+      : name === 'photo' ? {quality: find('quality', /photo/i, /best|high/i), type: find('type', /photo paper/i, /photo/i, /gloss/i) || undefined, color: 'color'} : {});
+    presets(name);
+    touched = false;
+  }
+  function current() {
+    const all = {};
+    for (const n of CHOICES) if (!fields[n].disabled) all[n] = fields[n].value;
+    for (const n of TICKS) all[n] = fields[n].checked;
+    return all;
+  }
+  let touched = false;                               // changed by hand, so another printer doesn't bring its own settings
+  const several = () => fields.layout.value !== '1' || fields.sides.value !== 'one-sided';
+  preset.addEventListener('change', () => { applyPreset(preset.value); controls(); blanks(true); update(); });
+  $('preset-save').addEventListener('click', () => {
+    const name = (prompt('Name for these settings:', preset.value.startsWith('own:') ? preset.value.slice(4) : '') || '').trim().slice(0, 40);
+    if (!name) return;
+    if (!stored.set('print-presets:' + fields.printer.value, {...own(), [name]: current()})) return fail('This browser doesn’t let the page save anything.');
+    presets('own:' + name); touched = false;
+  });
+  $('preset-delete').addEventListener('click', () => {
+    const all = own(), name = preset.value.slice(4);
+    if (!confirm('Delete the preset “' + name + '”?')) return;
+    delete all[name];
+    stored.set('print-presets:' + fields.printer.value, all);
+    presets(''); touched = true;
+  });
+  function rememberLast() {
+    stored.set('print-printer', fields.printer.value);
+    if (printer) stored.set('print-last:' + fields.printer.value, current());
+  }
+
+  async function loadPrinter() {
     const name = fields.printer.value;
     ready = false; button.disabled = true;
     let answer = null;
@@ -446,28 +620,33 @@
       for (const o of fields.sides.options) o.textContent = names[o.value] + (printer.duplex || o.value === 'one-sided' ? '' : ' (by hand)');
       for (const o of fields.color.options) if (o.value === 'color') o.disabled = !printer.color;
       if (!printer.color && fields.color.value === 'color') fields.color.value = '';
+      if (touched) presets(''); else applyPreset(last() ? 'last' : 'normal');
     }
-    controls();
-    if (first && !doc) button.disabled = false; else update();
+    controls(); blanks(true); update();
   }
   function controls() {                              // only show what makes sense together
-    const layout = fields.layout.value, one = layout === '1', folded = layout === 'booklet' || layout === 'mini';
+    const layout = fields.layout.value, one = layout === '1', pages = +layout > 0, sheet = layout === 'poster' || layout === 'photos';
     const show = (name, on) => { fields[name].closest('[data-row]').hidden = !on; };
     show('percent', one && fields.scale.value === 'custom');
-    show('scale', one); show('orient', !folded); show('sides', !folded);
-    show('order', !one && !folded); show('bundle', layout === 'booklet'); show('space', layout === 'booklet'); show('rtl', !one); show('lines', layout !== 'booklet');
+    show('scale', one); show('orient', pages); show('sides', pages); show('holes', pages); show('lines', pages);
+    show('order', pages && !one); show('rtl', !one && !sheet);
+    show('bundle', layout === 'booklet'); show('space', layout === 'booklet');
+    show('poster', layout === 'poster'); show('photo', layout === 'photos'); show('many', layout === 'photos'); show('cut', sheet);
+    show('batch', !!printer && !printer.duplex && (layout === 'booklet' || (pages && fields.sides.value !== 'one-sided')));
     fields.copies_order.closest('[data-row]').hidden = !(+fields.copies.value > 1);
     $('fold-help').hidden = layout !== 'mini' && !justPrinted;
   }
-  fields.printer.addEventListener('change', () => loadPrinter(false));
+  fields.printer.addEventListener('change', loadPrinter);
   form.addEventListener('change', e => {
     const name = e.target.name;
     if (!name || name === 'printer' || name === 'file' || name === 'pages') return;
     // Show the sheets as soon as the layout is about sheets.
-    if (name === 'layout' || name === 'sides') mode = fields.layout.value !== '1' || fields.sides.value !== 'one-sided' ? 'sheets' : 'pages';
+    if (name === 'layout' || name === 'sides') mode = several() ? 'sheets' : 'pages';
+    if (printer && (CHOICES.includes(name) || TICKS.includes(name))) { touched = true; presets(''); }
+    if (name === 'skip') blanks(true);
     controls(); update();
   });
-  for (const name of ['copies', 'percent']) fields[name].addEventListener('input', () => { controls(); update(); });
+  for (const name of ['copies', 'percent']) fields[name].addEventListener('input', () => { if (name === 'percent' && printer) { touched = true; presets(''); } controls(); update(); });
   fields.pages.addEventListener('input', () => {
     if (!doc) return;
     const ok = readPages();
@@ -484,74 +663,162 @@
   $('preview-view').addEventListener('click', e => { if (e.target.dataset.view) { mode = e.target.dataset.view; grid.scrollTop = 0; update(); } });
 
   // ---------------------------------------------------------- the file ---
-  function forget() {                                // the hub can delete the file now
-    if (!kept) return;
+  function discard(ids) {                            // the hub can delete these now
+    ids = ids.filter(Boolean);
+    if (!ids.length) return;
     const data = new FormData();
-    data.append('csrf', fields.csrf.value); data.append('upload', kept);
-    kept = null;
+    data.append('csrf', fields.csrf.value); ids.forEach(id => data.append('upload', id));
     fetch(cfg.discard, {method: 'POST', body: data, keepalive: true}).catch(() => {});
   }
-  function close() {
-    if (doc) doc.close();
-    doc = null; plain = false; opening++; lastPick = 0; mode = fields.layout.value !== '1' || fields.sides.value !== 'one-sided' ? 'sheets' : 'pages';
-    drawn.clear(); pixelsUsed = 0; tiles.forEach(t => { seen.unobserve(t.el); t.el.remove(); }); tiles = [];
-    chosen = new Set();
+  function forget() {                                // the joined document; the hub keeps single files it converted
+    if (kept && !parts.some(p => p.kept === kept)) discard([kept]);
+    kept = null;
+  }
+  function tooBig() {
+    const size = parts.reduce((sum, p) => sum + p.file.size, 0);
+    return size <= cfg.maxMb * 1048576 ? '' : parts.length > 1 ? 'These files are ' + mb(size) + ' together. The limit is ' + cfg.maxMb + ' MB, so print them in smaller groups.'
+      : mb(size) + ' is over the ' + cfg.maxMb + ' MB limit. Pick a smaller file, or ask the admin to raise the limit.';
+  }
+  /* False when it can be printed, true when not (yet), or a text that says why not. */
+  function blocked() {
+    const odd = parts.find(p => p.plain), big = tooBig();
+    if (big || parts.some(p => p.bad)) return big || true;
+    if (odd && parts.length > 1 && printer) return '“' + odd.file.name + '” can’t be shown here, so it can’t be combined with other files. Remove it and print it on its own.';
+    return !!scanning || parts.some(p => !p.doc && !p.plain);
+  }
+  function showFiles() {
+    rows.textContent = '';
+    parts.forEach((p, i) => {
+      const row = $('file-row').content.firstElementChild.cloneNode(true), get = name => row.querySelector(name), hint = get('.size-hint');
+      get('strong').textContent = get('strong').title = p.file.name;
+      get('.filebox-type').textContent = (ext(p.file.name).slice(1) || '?').slice(0, 4).toUpperCase();
+      hint.textContent = p.bad || mb(p.file.size) + (p.doc && p.doc.count > 1 ? ' · ' + p.doc.count + ' pages' : '');
+      hint.classList.toggle('too-big', !!p.bad); hint.classList.toggle('muted', !p.bad);
+      const move = (name, by) => {
+        const b = get(name);
+        b.hidden = parts.length < 2; b.disabled = !parts[i + by];
+        b.addEventListener('click', () => arrange(() => { parts.splice(i, 1); parts.splice(i + by, 0, p); }));
+      };
+      move('.file-up', -1); move('.file-down', 1);
+      get('.file-remove').addEventListener('click', () => { arrange(() => { parts.splice(i, 1); }); discard([p.kept]); if (p.doc) p.doc.close(); fail(''); readFiles(); input.focus(); });
+      rows.append(row);
+    });
+    empty.hidden = !!parts.length; more.hidden = !parts.length || parts.length >= cfg.maxFiles;
+    input.required = !parts.length;
+    box.classList.toggle('has', !!parts.length); box.classList.toggle('bad', parts.some(p => p.bad));
+  }
+  /* Change the list of files, and keep each file's chosen pages. */
+  function arrange(change) {
+    if (doc) for (let n = 1; n <= doc.count; n++) { const p = doc.part(n); if (chosen.has(n)) p.picked.add(doc.number(n)); else p.picked.delete(doc.number(n)); }
+    const before = !!doc, all = [null];
+    change();
+    forget();
+    drawn.clear(); pixelsUsed = 0; lastPick = 0;
+    for (const p of parts) if (p.doc) for (let n = 1; n <= p.doc.count; n++) all.push([p, n]);
+    doc = all.length < 2 ? null : {
+      count: all.length - 1, part: n => all[n][0], number: n => all[n][1], size: n => all[n][0].doc.size(all[n][1]),
+      draw: (n, pixels) => all[n][0].doc.draw(all[n][1], pixels), picture: n => !!all[n][0].doc.isPicture,
+    };
     if (view.open) view.close();
-    preview.hidden = true; $('turn').hidden = true;
-  }
-  async function opened(promise, mine) {
-    preview.hidden = false; grid.classList.add('busy');
-    $('preview-title').textContent = 'Reading the pages…'; note.hidden = true; $('preview-view').hidden = $('preview-pick').hidden = true;
-    let found = null;
-    try {
-      found = await promise;
-      if (mine !== opening) { found.close(); return; }
-      doc = found;
-      if (!readPages() || !chosen.size) { fields.pages.value = ''; readPages(); }
+    showFiles();
+    preview.hidden = !doc;
+    if (!doc) { tiles.forEach(t => { seen.unobserve(t.el); t.el.remove(); }); tiles = []; chosen = new Set(); if (before) fields.pages.value = ''; fields.pages.setCustomValidity(''); }
+    else {
+      if (before || !fields.pages.value) {
+        chosen = new Set();
+        for (let n = 1; n <= doc.count; n++) if (doc.part(n).picked.has(doc.number(n))) chosen.add(n);
+        writePages();
+      } else if (!readPages() || !chosen.size) { fields.pages.value = ''; readPages(); }      // typed before choosing the file
       fields.pages.setCustomValidity('');
-    } catch (e) {
-      if (mine !== opening) return;
-      console.warn('No preview', e);
-      preview.hidden = true;
-      if (e.told || e.name === 'PasswordException') {
-        button.disabled = true;
-        return fail(e.told || 'This PDF is locked with a password, so the hub can’t print it. Save a copy without the password first.');
-      }
-      plain = true;                                  // print it anyway, with what the print system can do itself
-      if (!+fields.layout.value) { fields.layout.value = '1'; controls(); }
-      fail('This file can’t be shown here. You can still print it.');
-    } finally { grid.classList.remove('busy'); }
+    }
+    const why = blocked();
+    if (why && why !== true) fail(why);
     update();
-    if (doc) preview.scrollIntoView({block: 'nearest'});
   }
-  function openFile() {
-    const f = input.files[0], mine = opening;
-    button.disabled = true;
-    if (ext(f.name) === '.pdf') opened(openPdf(f), mine);
-    else if (PICTURES.includes(ext(f.name))) opened(openPicture(f), mine);
-    else send(cfg.open, {work: 'Converting for the preview…', cancel: () => { input.value = ''; input.dispatchEvent(new Event('change')); }},
-      {}, (r, stop) => { stop(''); opened(openPdf(r.pdf), mine); });
+
+  /* Blank pages: look for them once they should be left out. */
+  let scanning = '';
+  async function blanks(again) {
+    const on = printer && fields.skip.checked;
+    if (again) for (const p of parts) if (p.dropped) {
+      if (!on && doc) for (let n = 1; n <= doc.count; n++) if (doc.part(n) === p && p.dropped.has(doc.number(n))) chosen.add(n);
+      p.dropped = on ? p.dropped : null;
+    }
+    if (!on || !doc) { if (again && doc) writePages(); return; }
+    if (scanning) return;
+    let done = 0;
+    for (let p; (p = fields.skip.checked && parts.find(p => p.doc && !p.dropped)); ) {
+      p.blank = p.blank || new Map();
+      for (let n = 1; n <= p.doc.count && fields.skip.checked && parts.includes(p); n++) {
+        if (p.blank.has(n)) continue;
+        if (done++ % 10 === 0) { scanning = 'Looking for blank pages… ' + n + ' of ' + p.doc.count; update(); }
+        let empty = !p.doc.isPicture;
+        if (empty) try {
+          const c = await p.doc.draw(n, 400), dots = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+          for (let i = 0; empty && i < dots.length; i += 4) empty = dots[i] > 249 && dots[i + 1] > 249 && dots[i + 2] > 249;
+        } catch (e) { empty = false; }
+        p.blank.set(n, empty);
+      }
+      if (!fields.skip.checked) break;
+      p.dropped = new Set();
+      if (doc) for (let n = 1; n <= doc.count; n++) if (doc.part(n) === p && p.blank.get(doc.number(n)) && chosen.delete(n)) p.dropped.add(doc.number(n));
+    }
+    scanning = '';
+    if (doc) { writePages(); update(); }
+  }
+
+  let reading = false;
+  async function readFiles() {                       // one after the other
+    if (reading || tooBig()) return;
+    reading = true;
+    for (let p; (p = parts.find(p => !p.doc && !p.bad && !p.plain)); ) {
+      const kind = ext(p.file.name);
+      button.disabled = true;
+      if (!doc) {
+        preview.hidden = false; grid.classList.add('busy');
+        $('preview-title').textContent = 'Reading the pages…'; note.hidden = true; $('preview-view').hidden = $('preview-pick').hidden = true;
+      }
+      let found = null, canceled = false;
+      try {
+        found = await (kind === '.pdf' ? openPdf(p.file) : PICTURES.includes(kind) ? openPicture(p.file) : convert(p).then(openPdf));
+      } catch (e) {
+        console.warn('No preview', e);
+        if (e.canceled) canceled = true;
+        else if (e.told || e.name === 'PasswordException') p.bad = e.told || 'This PDF is locked with a password, so the hub can’t print it. Save a copy without the password first.';
+        else { p.plain = true; if (!e.shown) fail('This file can’t be shown here. You can still print it.'); }    // with what the print system can do itself
+        if (p.bad) fail(p.bad);
+      }
+      grid.classList.remove('busy');
+      if (!parts.includes(p)) { if (found) found.close(); if (!parts.length) preview.hidden = true; continue; }
+      const first = !doc;
+      arrange(() => {
+        if (canceled) parts.splice(parts.indexOf(p), 1);
+        if (found) { p.doc = found; p.picked = new Set(Array.from({length: found.count}, (x, i) => i + 1)); }
+      });
+      if (p.plain && !+fields.layout.value) { fields.layout.value = '1'; controls(); }
+      if (doc && first) preview.scrollIntoView({block: 'nearest'});
+      await blanks(false);
+    }
+    reading = false;
+  }
+  function convert(p) {                              // the hub makes a PDF of files the browser can't show
+    return new Promise((done, failed) => send(cfg.open, {work: 'Converting “' + p.file.name + '” for the preview…',
+      cancel: () => failed({canceled: true}), failed: () => failed({shown: true})}, {}, (r, stop) => { stop(''); done(r.pdf); }, p));
+  }
+  function addFiles(files) {
+    files = [...files];
+    const room = cfg.maxFiles - parts.length;
+    fail(files.length > room ? 'Up to ' + cfg.maxFiles + ' files fit in one print. The rest was left out.' : '');
+    $('turn').hidden = true;
+    arrange(() => files.slice(0, room).forEach(file => parts.push({file, picked: new Set(),
+      bad: cfg.accepted.includes(ext(file.name)) ? '' : 'This type of file can’t be printed. Choose another, or save it as PDF first.'})));
+    readFiles();
   }
   input.addEventListener('change', () => {
-    const f = input.files[0], bad = f && !cfg.accepted.includes(ext(f.name));
-    fail(''); forget(); close();
-    button.disabled = false;
-    empty.hidden = !!f; card.hidden = !f;
-    box.classList.toggle('has', !!f);
-    if (f) {
-      card.querySelector('strong').textContent = card.querySelector('strong').title = f.name;
-      card.querySelector('.filebox-type').textContent = (ext(f.name).slice(1) || '?').slice(0, 4).toUpperCase();
-    }
-    if (bad) {
-      input.setCustomValidity('This type of file can’t be printed');
-      hint.className = 'size-hint small too-big';
-      hint.textContent = 'This type of file can’t be printed. Choose another, or save it as PDF first.';
-    }
-    const wrong = !!f && !input.validity.valid;
-    box.classList.toggle('bad', wrong);
-    if (wrong) button.disabled = true; else if (f) openFile();
+    const files = [...input.files];
+    input.value = ''; input.setCustomValidity('');   // the page keeps the list itself, so the next choice adds to it
+    addFiles(files);
   });
-  $('file-remove').addEventListener('click', () => { input.value = ''; input.dispatchEvent(new Event('change')); input.focus(); });
 
   // Drop anywhere on the page: missing the box would otherwise open the file in the browser.
   let depth = 0;
@@ -563,18 +830,19 @@
   window.addEventListener('drop', e => {
     if (!files(e)) return;
     e.preventDefault(); depth = 0; box.classList.remove('over');
-    if (busy() || !e.dataTransfer.files.length) return;
-    const one = new DataTransfer();
-    one.items.add(e.dataTransfer.files[0]);
-    input.files = one.files; input.dispatchEvent(new Event('change'));
-    if (e.dataTransfer.files.length > 1) fail('One file at a time: only “' + input.files[0].name + '” was added.');
+    if (!busy() && e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
   });
 
   // ----------------------------------------------------------- sending ---
   /* Sends the form with extra values and shows the progress. A file the hub still has isn't sent again. */
-  function send(url, words, extra, done) {
-    const f = input.files[0], xhr = new XMLHttpRequest(), started = Date.now(), data = new FormData(form), again = !!kept;
-    if (kept) { data.delete('file'); data.append('upload', kept); }
+  function send(url, words, extra, done, only) {     // only: one file to convert, instead of the whole list
+    const xhr = new XMLHttpRequest(), started = Date.now(), data = new FormData(form), list = only ? [only] : parts;
+    const whole = !only && kept, fresh = whole ? [] : list.filter(p => only || !p.kept), again = !fresh.length;
+    const f = {name: fresh.length === 1 ? fresh[0].file.name : fresh.length + ' files', size: fresh.reduce((sum, p) => sum + p.file.size, 0)};
+    data.delete('file');
+    if (whole) data.append('upload', kept);
+    else data.append('parts', JSON.stringify(list.map(p => (!only && p.kept) || null)));
+    fresh.forEach(p => data.append('file', p.file));
     for (const name in extra) data.set(name, extra[name]);
     fail('');
     function progress(sent) {
@@ -606,16 +874,15 @@
     xhr.onload = () => {
       let r = null;
       try { r = JSON.parse(xhr.responseText); } catch (e) { /* an error page */ }
-      if (r && r.expired) { kept = null; send(url, words, extra, done); return; }                 // kept too long ago: upload it again
-      if (r && r.upload !== undefined) kept = r.upload || null;
+      if (r && r.expired) { kept = null; parts.forEach(p => { p.kept = null; }); send(url, words, extra, done, only); return; }                 // kept too long ago: upload it again
+      if (r && r.upload !== undefined) { if (only) only.kept = r.upload || null; else kept = r.upload || null; }
       if (r && r.ok) { done(r, stop); return; }
       if (words.failed) words.failed();
       stop(r && r.error ? r.error : xhr.status === 400 ? 'This page was open too long. Reload it and try again.'
                                   : 'Something went wrong on the hub (error ' + xhr.status + '). Try again.');
-      if (words.cancel) { plain = true; update(); }
     };
     xhr.onerror = () => { stop('The upload was interrupted. Check your connection, then try again or choose the file again.');
-                          if (words.failed) words.failed(); if (words.cancel) { plain = true; update(); } };
+                          if (words.failed) words.failed(); };
     xhr.onabort = () => { stop(''); if (words.cancel) words.cancel(); };
     cancel.onclick = () => xhr.abort();
     xhr.open('POST', url);
@@ -626,52 +893,72 @@
   const round = x => Math.round(x * 1000) / 1000;
   function planText(part, set, over) {
     return JSON.stringify({lines: set.lines, sides: part.map(s => ({turned: s.turned, over: !!over, pages: s.pages.map(p =>
-      [p.n, p.turn, round(p.x), round(p.y), round(p.w), round(p.h), round(p.clip.x), round(p.clip.y), round(p.clip.w), round(p.clip.h)])}))});
+      [p.n, p.turn, round(p.x), round(p.y), round(p.w), round(p.h), round(p.clip.x), round(p.clip.y), round(p.clip.w), round(p.clip.h)]),
+      marks: s.marks.map(m => m.map(round))}))});
   }
   function sent(r) {
-    kept = null; title.textContent = 'Sent'; turning = false;
+    kept = null; title.textContent = 'Sent'; turning = false; rememberLast();
     try { if (fields.layout.value === 'mini') sessionStorage.setItem('print-mini', '1'); } catch (e) { /* storage switched off */ }
     location.replace(r.next);
   }
 
   form.addEventListener('submit', e => {
-    if (!input.files.length) return;
+    if (!parts.length) return;
     e.preventDefault();
     if (button.disabled || busy()) return;
     if (!doc || !printer) { send(form.action, {work: 'Sending to the printer…'}, {}, sent); return; }
     const set = settings(), words = {work: 'Preparing the pages and sending them to the printer…'};
-    if (set.byHand && sides.length > 1) {
-      const fronts = sides.filter((s, i) => i % 2 === 0), backs = sides.filter((s, i) => i % 2);
-      send(form.action, words, {plan: planText(fronts, set), sides: 'one-sided', keep: '1'}, (r, stop) => { stop(''); turnOver(backs, set); });
-    } else send(form.action, words, {plan: planText(sides, set), sides: set.both ? 'two-sided-' + set.edge + '-edge' : 'one-sided'}, sent);
+    if (set.byHand && sides.length > 1) { const p = portions(set); byHand(p.runs, p.copies, set, words); }
+    else send(form.action, words, {plan: planText(sides, set), sides: set.both ? 'two-sided-' + set.edge + '-edge' : 'one-sided'}, sent);
   });
 
   // Both sides on a printer that can't turn the paper: the fronts are printed, now the backs.
   let turning = false;
-  function turnOver(backs, set) {
-    const box = $('turn'), order = $('turn-order'), over = $('turn-over'), key = 'print-backs:' + fields.printer.value;
+  function byHand(runs, copies, set, words) {
+    const box = $('turn'), order = $('turn-order'), over = $('turn-over'), go = $('turn-go'), key = 'print-backs:' + fields.printer.value;
+    const many = runs.length > 1, part = i => many ? 'Part ' + (i + 1) + ' of ' + runs.length + ': ' : '';
     let saved = '';
     try { saved = localStorage.getItem(key) || ''; } catch (e) { /* storage switched off */ }
     order.checked = saved.includes('order'); over.checked = saved.includes('over');
-    $('turn-count').textContent = plural(backs.length * set.copies, 'sheet');
-    turning = true; area.inert = true; box.hidden = false; box.scrollIntoView({block: 'nearest'}); $('turn-go').focus({preventScroll: true});
-    $('turn-go').onclick = () => {
-      try { localStorage.setItem(key, (order.checked ? 'order ' : '') + (over.checked ? 'over' : '')); } catch (e) { /* storage switched off */ }
-      box.hidden = true;
-      const again = () => { box.hidden = false; setTimeout(() => { area.inert = true; }, 0); };
-      // Turned like the page of a book, the paper is the right way up for the long edge; for the short edge the backs go upside down.
-      send(form.action, {work: 'Sending the back sides to the printer…', failed: again},
-        {plan: planText(order.checked ? [...backs].reverse() : backs, set, (set.edge === 'short') !== over.checked), sides: 'one-sided'}, sent);
+    const again = ask => { ask(); setTimeout(() => { area.inert = true; }, 0); };
+    const open = (text, backs, label) => {
+      $('turn-title').textContent = text; go.textContent = label;
+      $('turn-backs').hidden = !backs; $('turn-more').hidden = backs;
+      turning = true; area.inert = true; box.hidden = false; box.scrollIntoView({block: 'nearest'}); go.focus({preventScroll: true});
+    };
+    const fronts = i => send(form.action, i ? {...words, failed: () => again(() => askFronts(i))} : words,
+      {plan: planText(runs[i].map(s => s[0]), set), sides: 'one-sided', copies, keep: '1'}, (r, stop) => { stop(''); askBacks(i); });
+    const askFronts = i => {
+      $('turn-load').textContent = plural(runs[i].length * copies, 'sheet');
+      open('Part ' + i + ' of ' + runs.length + ' is on its way. Next, part ' + (i + 1) + ':', false, 'Print the next fronts');
+      go.onclick = () => { box.hidden = true; fronts(i); };
+    };
+    const askBacks = i => {
+      $('turn-count').textContent = plural(runs[i].length * copies, 'sheet');
+      open(part(i) + (many ? 'the' : 'The') + ' fronts are on their way. Now the backs:', true, 'Print the backs');
+      go.onclick = () => {
+        try { localStorage.setItem(key, (order.checked ? 'order ' : '') + (over.checked ? 'over' : '')); } catch (e) { /* storage switched off */ }
+        box.hidden = true;
+        const backs = runs[i].map(s => s[1]), more = i + 1 < runs.length;
+        // Turned like the page of a book, the paper is the right way up for the long edge; for the short edge the backs go upside down.
+        const extra = {plan: planText(order.checked ? backs.reverse() : backs, set, (set.edge === 'short') !== over.checked), sides: 'one-sided', copies};
+        if (more) extra.keep = '1';
+        send(form.action, {work: 'Sending the back sides to the printer…', failed: () => again(() => askBacks(i))}, extra,
+          more ? (r, stop) => { stop(''); askFronts(i + 1); } : sent);
+      };
     };
     $('turn-stop').onclick = () => { turning = false; box.hidden = true; area.inert = false; forget(); };
+    fronts(0);
   }
   window.addEventListener('beforeunload', e => { if (turning) e.preventDefault(); });
-  window.addEventListener('pagehide', forget);
+  window.addEventListener('pagehide', () => { discard([...new Set([kept, ...parts.map(p => p.kept)])]); kept = null; parts.forEach(p => { p.kept = null; }); });
 
   // ------------------------------------------------------------- start ---
   box.classList.add('on');
   if (finger) { box.querySelector('.can-drop').hidden = true; $('preview-verb').textContent = 'Tap'; }   // phones: nothing to drop
   try { justPrinted = !!sessionStorage.getItem('print-mini'); sessionStorage.removeItem('print-mini'); } catch (e) { /* storage switched off */ }
-  loadPrinter(true);
+  const before = stored.get('print-printer', '');
+  if ([...fields.printer.options].some(o => o.value === before)) fields.printer.value = before;
+  loadPrinter();
   if (input.files.length) input.dispatchEvent(new Event('change'));      // kept by the browser after going back
 })();

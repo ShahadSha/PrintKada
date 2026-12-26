@@ -18,7 +18,7 @@ from pathlib import Path
 
 FOLDER = Path(tempfile.gettempdir()) / "printscan-uploads"
 KEEP_FOR = 1800                  # seconds an upload is kept after it was last used
-KEEP_UPLOADS = 20                # and never more than this many, or this many bytes
+KEEP_UPLOADS = 80                # and never more than this many, or this many bytes
 KEEP_BYTES = 1024 ** 3
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{20,64}$")
 # Programs that read people's files run as "lp", like the print system's own filters, never as root.

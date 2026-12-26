@@ -20,7 +20,7 @@ QUALITY = ("StpQuality", "cupsPrintQuality", "PrintQuality", "Quality", "OutputM
 COMMON = {"A3": (842, 1191), "A4": (595, 842), "A5": (420, 595), "A6": (298, 420), "Letter": (612, 792),
           "Legal": (612, 1008), "Tabloid": (792, 1224), "4 × 6 in photo": (288, 432), "5 × 7 in photo": (360, 504),
           "8 × 10 in photo": (576, 720)}
-MAX_SIDES, MAX_ON_SIDE = 5000, 16
+MAX_SIDES, MAX_ON_SIDE, MAX_MARKS = 5000, 200, 800
 
 
 class SheetError(Exception):
@@ -106,7 +106,8 @@ def printer_options(printer, margins=None):
 # ---------------------------------------------------------------- the plan ---
 def read_plan(text, paper):
     """Check the plan a browser sent. A side is {"turned": bool, "over": bool, "pages": [[page, quarter
-    turns, x, y, w, h, clip x, clip y, clip w, clip h], …]}, in points from the top left corner."""
+    turns, x, y, w, h, clip x, clip y, clip w, clip h], …], "marks": [[x, y, x, y], …]}, in points from the top left
+    corner. Marks are lines to cut along."""
     try:
         plan = json.loads(text)
         sides = []
@@ -119,9 +120,11 @@ def read_plan(text, paper):
                         or not all(math.isfinite(x) and abs(x) < 20000 for x in box) or min(box[2], box[3]) <= 0):
                     raise ValueError
                 pages.append([page, turn, *box])
-            if len(pages) > MAX_ON_SIDE:
+            marks = [[float(x) for x in mark] for mark in side.get("marks") or []]
+            if (len(pages) > MAX_ON_SIDE or len(marks) > MAX_MARKS
+                    or not all(len(m) == 4 and all(math.isfinite(x) and abs(x) < 20000 for x in m) for m in marks)):
                 raise ValueError
-            sides.append({"turned": bool(side.get("turned")), "over": bool(side.get("over")), "pages": pages})
+            sides.append({"turned": bool(side.get("turned")), "over": bool(side.get("over")), "pages": pages, "marks": marks})
         if not sides or not any(s["pages"] for s in sides):
             raise SheetError("Choose at least one page to print.")
         if len(sides) > MAX_SIDES:
@@ -143,10 +146,8 @@ def _numbers(values):
     return " ".join(f"{v:.5f}".rstrip("0").rstrip(".") for v in values)
 
 
-def build(source, plan_file, target):
-    """Make the sheets as a PDF."""
+def _open(source):
     import pikepdf
-    plan = json.loads(Path(plan_file).read_text())
     try:
         pdf = pikepdf.open(source)
     except pikepdf.PasswordError:
@@ -155,6 +156,22 @@ def build(source, plan_file, target):
         raise SheetError("This PDF is damaged, so it can't be printed. Try saving it again from the program that made it.")
     if pdf.is_encrypted and not (pdf.allow.print_lowres or pdf.allow.print_highres):
         raise SheetError("The maker of this PDF switched off printing.")
+    return pdf
+
+
+def join(target, *sources):
+    """Put several PDFs behind each other."""
+    import pikepdf
+    out, opened = pikepdf.new(), [_open(source) for source in sources]
+    for pdf in opened:
+        out.pages.extend(pdf.pages)
+    out.save(target)
+
+
+def build(source, plan_file, target):
+    """Make the sheets as a PDF."""
+    import pikepdf
+    plan, pdf = json.loads(Path(plan_file).read_text()), _open(source)
     out = pikepdf.new()
     w, h, forms = plan["w"], plan["h"], {}
 
@@ -192,6 +209,10 @@ def build(source, plan_file, target):
             draw.append(f"q {_numbers((cx, high - cy - ch, cw, ch))} re W n {_numbers(at)} cm /P{number} Do Q")
             if plan["lines"]:
                 draw.append(f"q 0.5 w 0.6 G {_numbers((x, high - y - ph, pw, ph))} re S Q")
+        if side["marks"]:
+            draw.append("q 0.5 w 0.45 G [4 3] 0 d")
+            draw += [f"{_numbers((x, high - y))} m {_numbers((x2, high - y2))} l S" for x, y, x2, y2 in side["marks"]]
+            draw.append("Q")
         draw.append("Q")
         sheet = out.make_indirect(pikepdf.Dictionary(
             Type=pikepdf.Name.Page, MediaBox=[0, 0, w, h], Resources=pikepdf.Dictionary(XObject=pikepdf.Dictionary(used)),
@@ -272,7 +293,7 @@ def margins(driver, *sizes):
 
 if __name__ == "__main__":
     try:
-        {"build": build, "picture": picture, "margins": margins}[sys.argv[1]](*sys.argv[2:])
+        {"build": build, "join": join, "picture": picture, "margins": margins}[sys.argv[1]](*sys.argv[2:])
     except SheetError as error:
         print(f"SHEETS: {error}", file=sys.stderr)
         sys.exit(3)
