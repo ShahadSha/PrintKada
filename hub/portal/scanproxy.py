@@ -44,6 +44,7 @@ HOP_HEADERS = {"connection", "keep-alive", "proxy-authenticate", "proxy-authoriz
                "transfer-encoding", "upgrade", "content-length", "content-encoding", "host",
                "cookie", "authorization", "accept-encoding"}
 FILE_PATH = re.compile(r"^api/v1/files/([^/]+)(/.*)?$")
+SCANS_DIR = os.environ.get("SCANS_DIR", "/scans")
 PREVIEW_DIR = os.path.join(os.path.dirname(store.DB_PATH), "previews")
 PREVIEW_KEEP_DAYS = 14
 # Plain white page, used if scanservjs' own placeholder hasn't been seen yet.
@@ -131,12 +132,27 @@ def _relay(r):
 
 
 def _delete_files(names):
+    """Delete scans. A file that couldn't be deleted keeps its owner: without one, everybody would see it."""
+    gone = []
     for name in names:
-        try:
-            requests.delete(SCANNER_URL + "/api/v1/files/" + urllib.parse.quote(name), timeout=15)
+        try:                                   # through the scan app, which also drops its thumbnail
+            r = requests.delete(SCANNER_URL + "/api/v1/files/" + urllib.parse.quote(name), timeout=15)
+            deleted = r.status_code < 300 or r.status_code == 404
         except requests.RequestException:
-            pass
-    store.forget(names)
+            deleted = False
+        path = os.path.join(SCANS_DIR, name)
+        if os.path.isdir(SCANS_DIR) and "/" not in name:
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                print(f"[portal] couldn't delete the scan {name}: {e}", flush=True)
+            deleted = not os.path.lexists(path)
+        if deleted:
+            gone.append(name)
+    store.forget(gone)
+    return gone
 
 
 def delete_owned(names):
@@ -144,7 +160,7 @@ def delete_owned(names):
     _delete_files(names)
 
 
-def _enforce_limit(owner):
+def enforce_limit(owner):
     max_files, _ = limits_for(owner)
     if max_files:
         files = store.files_of(owner)
@@ -152,7 +168,7 @@ def _enforce_limit(owner):
             _delete_files([f["name"] for f in files[: len(files) - max_files]])
 
 
-def _cleanup(existing_names=None):
+def cleanup(existing_names=None):
     """Expire old private scans and forget rows for files deleted elsewhere."""
     if time.time() - _last_cleanup["at"] < 600 and existing_names is None:
         return
@@ -161,7 +177,8 @@ def _cleanup(existing_names=None):
         if keep_days:
             _delete_files(store.expired(prefix, keep_days * 86400))
     if existing_names is not None:
-        gone = [n for n in store.owners() if n not in existing_names]
+        # A new private scan gets its owner a moment before the file is there.
+        gone = [n for n in store.settled_names(60) if n not in existing_names and not os.path.lexists(os.path.join(SCANS_DIR, n))]
         if gone:
             store.forget(gone)
     _prune_previews()
@@ -501,8 +518,8 @@ def scan_for_hub(params, pipeline, kind="Add pages", filters=()):
 
 
 def remove_scan(name):
-    """Delete a scan file through the scan app and forget who owned it."""
-    _delete_files([name])
+    """Delete a scan file and forget who owned it. False if it's still there."""
+    return bool(_delete_files([name]))
 
 
 def sessions():
@@ -582,7 +599,7 @@ def scan_app(path):
             if r.status_code != 200:
                 return _relay(r)
             files = r.json()
-            _cleanup(existing_names={f.get("name") for f in files})
+            cleanup(existing_names={f.get("name") for f in files})
             owners, me, m = store.owners(), owner_key(), mode()
             return jsonify([f for f in files if visible(f.get("name"), owners, me, m)])
 
@@ -645,10 +662,10 @@ def scan_app(path):
             if name and mode() == "private":
                 owner = owner_key()
                 store.claim(name, owner)
-                _enforce_limit(owner)
+                enforce_limit(owner)
             return jsonify(body)
 
-        _cleanup()
+        cleanup()
         return _relay(_forward(path))
     except requests.RequestException:
         return Response("The scanner service isn't reachable right now. Try again in a moment.",

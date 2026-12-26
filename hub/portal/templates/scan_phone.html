@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Scan with your phone · {{ hub_name }}{% endblock %}
+{% block content %}
+<style>
+  .ph-start { display:flex; flex-direction:column; align-items:center; gap:12px; padding:20px 0 8px; text-align:center; }
+  .ph-start > svg { width:64px; height:64px; color:var(--accent); } .ph-start p { margin:0; max-width:44ch; }
+  .ph-add { display:flex; flex-wrap:wrap; gap:10px; } .ph-start .ph-add { width:100%; max-width:380px; flex-direction:column; }
+  .ph-pick { position:relative; overflow:hidden; text-align:center; } .ph-pick:focus-within { outline:2px solid var(--accent); outline-offset:2px; }
+  .ph-pick input { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; opacity:0; cursor:pointer; font-size:0; }
+  .ph-pages { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:14px; margin:14px 0; padding:0; list-style:none; }
+  .ph-page { display:flex; flex-direction:column; min-width:0; border:1px solid var(--line); border-radius:12px; background:var(--bg); overflow:hidden; }
+  .ph-page.check { border-color:var(--warnline); }
+  .ph-thumb { display:grid; grid-template-rows:minmax(0,1fr); place-items:center; width:100%; min-height:0; aspect-ratio:3/4; padding:8px; border:0; border-radius:0; background:transparent; color:var(--muted); font-weight:400; }
+  .ph-thumb img { max-width:100%; max-height:100%; min-height:0; background:#fff; box-shadow:0 1px 6px rgba(0,0,0,.25); }
+  .ph-page.working .ph-thumb img { opacity:.4; }
+  .ph-note { padding:0 8px 6px; font-size:12px; color:var(--warn); text-align:center; }
+  .ph-tools { display:flex; border-top:1px solid var(--line); background:var(--card); }
+  .ph-tools button { flex:1; min-width:0; min-height:42px; padding:0; border:0; border-radius:0; background:transparent; color:var(--text); }
+  .ph-tools button + button { border-left:1px solid var(--line); } .ph-tools button svg, .ph-bar svg { width:20px; height:20px; vertical-align:middle; }
+  .ph-tools button:hover:not(:disabled) { color:var(--accent); }
+  .ph-save { position:sticky; z-index:2; bottom:calc(10px + var(--bar) + env(safe-area-inset-bottom)); box-shadow:0 0 0 4px var(--card), 0 4px 16px rgba(0,0,0,.25); }
+  .ph-save:disabled { opacity:1; background:var(--muted); border-color:var(--muted); }
+  /* Camera and corners: the whole screen */
+  .ph-full { width:100vw; max-width:none; height:100vh; height:100dvh; max-height:none; margin:0; padding:0; border:0; background:#0b0d11; color:#fff; overflow:hidden; }
+  .ph-full[open] { display:flex; flex-direction:column; }
+  .ph-stage { position:relative; flex:1; min-height:0; overflow:hidden; touch-action:none; }
+  .ph-stage video, .ph-stage > svg { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
+  .ph-stage polygon { fill:rgba(74,144,255,.18); stroke:#4a90ff; stroke-width:3px; vector-effect:non-scaling-stroke; stroke-linejoin:round; }
+  .ph-stage.flash::after { content:""; position:absolute; inset:0; background:#fff; animation:ph-flash .25s forwards; } @keyframes ph-flash { to { opacity:0; } }
+  .ph-tip { position:absolute; left:0; right:0; bottom:14px; text-align:center; pointer-events:none; } .ph-tip span { display:inline-block; padding:5px 14px; border-radius:999px; background:rgba(0,0,0,.6); font-size:14px; }
+  .ph-bar { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:12px 14px calc(12px + env(safe-area-inset-bottom)); }
+  .ph-bar.top { padding:calc(8px + env(safe-area-inset-top)) 14px 8px; }
+  .ph-bar button { min-height:46px; min-width:46px; padding:6px 12px; background:#252a34; border-color:#252a34; color:#fff; border-radius:12px; } .ph-bar button.main { background:var(--accent); border-color:var(--accent); }
+  .ph-side { flex:1; display:flex; } .ph-side:last-child { justify-content:flex-end; }
+  .ph-bar button.shutter { flex:none; width:74px; height:74px; padding:0; border-radius:50%; background:#fff; border:5px solid #0b0d11; box-shadow:0 0 0 3px #fff; }
+  .ph-bar button.shutter:disabled { opacity:.5; }
+  .ph-photo { position:absolute; } .ph-photo canvas { display:block; width:100%; height:100%; } .ph-photo svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
+  .ph-stage .ph-corner { position:absolute; width:52px; height:52px; margin:-26px 0 0 -26px; padding:0; border:0; border-radius:50%; background:transparent; touch-action:none; cursor:grab; transform:none; }
+  .ph-corner::after { content:""; position:absolute; inset:14px; border:3px solid #4a90ff; border-radius:50%; background:rgba(255,255,255,.55); }
+  .ph-corner:focus-visible { outline:3px solid #fff; outline-offset:-8px; }
+  .ph-lens { position:absolute; top:10px; width:128px; height:128px; border:3px solid #fff; border-radius:50%; background:#000; box-shadow:0 4px 18px rgba(0,0,0,.6); pointer-events:none; }
+  .ph-tools-row { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
+  @media (max-width:600px) { .ph-pages { grid-template-columns:1fr 1fr; gap:10px; } }
+  @media (max-width:400px) { .ph-bar { gap:6px; } .ph-tools-row { gap:6px; } .ph-tools-row button { padding:6px 9px; font-size:14px; } }
+</style>
+<div class="card" id="phone-scan" data-worker="{{ url_for('static', filename='scan-work.js') }}" data-save="{{ url_for('phonescan.save') }}"
+     data-max="{{ max_pages }}" data-max-mb="{{ max_mb }}" data-csrf="{{ csrf_token() }}">
+  <h1>Scan with your phone</h1>
+  <noscript><div class="flash error">This page needs JavaScript.</div></noscript>
+  <div id="ph-msg" class="flash error" role="alert" hidden></div>
+  <div id="ph-start" class="ph-start">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M8 7h8v10H8zM10.5 10.5h3M10.5 13.5h3"/></svg>
+    <p>Take a photo of each page. The hub finds the paper, straightens it, removes shadows and saves everything as one PDF.</p>
+    <div class="ph-add" id="ph-add">
+      <button type="button" id="ph-camera">Take photos</button>
+      <span class="btn ph-pick" id="ph-camera-plain" hidden>Take a photo<input type="file" accept="image/*" capture="environment" aria-label="Take a photo"></span>
+      <span class="btn secondary ph-pick">Choose photos<input type="file" id="ph-files" accept="image/*" multiple aria-label="Choose photos"></span>
+    </div>
+    <p class="small muted">Lay the page on a table of another color, with all four corners in the picture.</p>
+  </div>
+  <div id="ph-work" hidden>
+    <ol class="ph-pages" id="ph-pages" aria-label="Pages"></ol>
+    <div id="ph-add-more"></div>
+    <div class="row" style="margin-top:6px">
+      <div><label for="ph-look">Look</label>
+        <select id="ph-look">
+          <option value="color">Clean, in color</option><option value="gray">Clean, gray</option>
+          <option value="bw">Black and white</option><option value="photo">Photo as it is</option>
+        </select></div>
+      <div><label for="ph-paper">Paper</label>
+        <select id="ph-paper">
+          <option value="auto">Automatic</option><option value="a4">A4</option><option value="letter">Letter</option>
+          <option value="card">ID card, real size</option>
+        </select></div>
+      <div><label for="ph-name">File name</label><input type="text" id="ph-name" maxlength="100" autocomplete="off"></div>
+      <div><label for="ph-who">Who can see it</label>
+        <select id="ph-who">
+          <option value="shared"{{ ' selected' if files.mode == 'shared' }}>Everyone on the network</option>
+          <option value="private"{{ ' selected' if files.mode == 'private' }}>{{ 'Only me' if files.user else 'Only this browser' }}</option>
+        </select></div>
+    </div>
+    <p class="small muted" id="ph-keep" hidden>
+      {%- if files.keep_days %}Kept for {{ files.keep_days }} day{{ 's' if files.keep_days != 1 }}. {% endif %}
+      {%- if files.max_files %}Only your newest {{ files.max_files }} private scans are kept.{% endif %}</p>
+    <button type="button" class="primary-action ph-save" id="ph-save">Save PDF</button>
+  </div>
+</div>
+<p><a class="linkish" href="{{ url_for('scan') }}">← Back to Scan</a></p>
+
+<dialog id="ph-cam" class="ph-full" aria-label="Camera">
+  <div class="ph-stage" id="ph-cam-stage"><video id="ph-video" playsinline muted></video><svg id="ph-cam-svg" aria-hidden="true"><polygon points=""/></svg>
+    <div class="ph-tip" role="status"><span id="ph-cam-tip">Starting the camera…</span></div></div>
+  <div class="ph-bar">
+    <span class="ph-side"><button type="button" id="ph-light" aria-pressed="false" hidden>Light</button></span>
+    <button type="button" class="shutter" id="ph-shoot" aria-label="Take the photo" disabled></button>
+    <span class="ph-side"><button type="button" class="main" id="ph-cam-done">Close</button></span>
+  </div>
+</dialog>
+
+<dialog id="ph-edit" class="ph-full" aria-label="Corners of the page">
+  <div class="ph-bar top"><button type="button" id="ph-edit-cancel">Cancel</button><span id="ph-edit-title"></span><button type="button" class="main" id="ph-edit-done">Done</button></div>
+  <div class="ph-stage" id="ph-edit-stage">
+    <div class="ph-photo" id="ph-photo"><canvas id="ph-canvas"></canvas><svg aria-hidden="true"><polygon points=""/></svg>
+      {% for corner in ('Top left', 'Top right', 'Bottom right', 'Bottom left') %}<button type="button" class="ph-corner" aria-label="{{ corner }} corner. Arrow keys move it."></button>{% endfor %}</div>
+    <canvas class="ph-lens" id="ph-lens" width="256" height="256" hidden></canvas>
+  </div>
+  <div class="ph-bar" style="justify-content:center"><div class="ph-tools-row">
+    <button type="button" id="ph-find">Find edges</button><button type="button" id="ph-whole">Whole photo</button><button type="button" id="ph-turn">Turn ⟳</button>
+  </div></div>
+</dialog>
+<script src="{{ url_for('static', filename='scan-phone.js') }}"></script>
+{% endblock %}

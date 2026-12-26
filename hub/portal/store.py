@@ -105,6 +105,12 @@ def owners():
         return {r["name"]: r["owner"] for r in c.execute("SELECT name, owner FROM files")}
 
 
+def settled_names(seconds):
+    """Files that have had their owner for a while."""
+    with db() as c:
+        return [r[0] for r in c.execute("SELECT name FROM files WHERE created < ?", (time.time() - seconds,))]
+
+
 def owner_of(name):
     with db() as c:
         row = c.execute("SELECT owner FROM files WHERE name=?", (name,)).fetchone()

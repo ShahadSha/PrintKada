@@ -57,7 +57,17 @@ On the **Print** page:
 - **Easier uploads**: drop a file anywhere on the page, see the upload progress, and cancel it. If something goes wrong, your
   file and settings stay filled in.
 
-On the **Admin → Printers** page:
+On the **Scan** page:
+
+- **Scan with your phone**, no scanner needed: photograph the pages, and the hub straightens them, removes shadows and saves
+  one PDF. See [Scan with your phone](#scan-with-your-phone).
+- **Your saved scans** are listed there too when no scanner is turned on.
+
+On the **Admin** page:
+
+- **Backup and restore**: printers, drivers, accounts and schedules in one file. See [Backup and restore](#backup-and-restore).
+
+Under **Admin → Printers**:
 
 - **Nozzle care for inkjets**: prints a small color page on a schedule, so a printer that sits unused doesn't clog. Off
   until you turn it on. It can reuse one sheet up to 12 times. See
@@ -528,6 +538,25 @@ scans this browser may see under the current Files mode.
 You can still change Source by hand before each scan. Feeder detection uses eSCL, so it works for
 scanners listed in `AIRSCAN_DEVICES` or found automatically on a Linux host.
 
+## Scan with your phone
+
+**Scan → Scan with your phone** turns photos into a clean PDF. You don't need a scanner or an app.
+
+1. Take a photo of each page, or choose photos you already have. Lay the page on a table of another color, with all four
+   corners in the picture. Up to 60 pages go in one file.
+2. The page finds the paper, straightens it and removes shadows. If it got the edges wrong, tap the page and drag the corners.
+3. Put the pages in order, choose a look (color, gray, black and white, or the photo as it is), and tap **Save PDF**.
+
+The PDF is saved with your other scans, shared or private, as you choose. All the work on the pictures happens in the phone's
+browser: the hub only gets the finished pages, and never the original photos.
+
+**The live camera needs `https://`.** Browsers only allow it there. With it you see the outline of the paper while you aim, and
+take one page after another. With plain `http://` the page opens the phone's own camera app instead, one photo at a time.
+Everything else is the same.
+
+It works best with flat sheets that stand out from the table. White paper on a white table and small ID cards more often need
+their corners set by hand. For ID cards, choose **Paper → ID card, real size** to print them in their true size.
+
 ## Who sees scans
 
 The **Files:** switch at the top of the Scan page controls who sees scans under **FILES**:
@@ -631,8 +660,8 @@ anything you had to change.
 
 | Path | Contents |
 |---|---|
-| `data/cups/` | CUPS state: printers, their PPDs, `cupsd.conf`. Back this up. |
-| `data/portal/` | Accounts, nozzle care schedules, and which private scan belongs to whom (`portal.db`). Back this up too. Also each device's scan preview and session info (`previews/`), which can be deleted |
+| `data/cups/` | CUPS state: printers, their PPDs, `cupsd.conf`. In the [backup](#backup-and-restore). |
+| `data/portal/` | Accounts, nozzle care schedules, and which private scan belongs to whom (`portal.db`). In the [backup](#backup-and-restore). Also the settings the last restore replaced (`before-restore.zip`), and each device's scan preview and session info (`previews/`), which can be deleted |
 | `data/shared/` | Scanners the scan app detected, and the ones shown on the Admin page (`scanners-hidden.json`) |
 | Docker volume `print-jobs` | Print jobs that are still waiting, and the job list of the last day. No need to back it up |
 | `drivers/printer/`, `drivers/scanner/` | Drivers to re-install on every rebuild |
@@ -657,6 +686,27 @@ docker compose build --pull && docker compose up -d
 
 Your printers (`data/cups`), accounts and schedules (`data/portal`) and waiting print jobs are kept, and your drivers are re-installed from
 `drivers/`. The first start after a rebuild takes longer while the drivers install.
+
+### Backup and restore
+
+**Admin → Backup** saves these settings of the hub in one file, and puts them back, on the same computer or a new one:
+
+- printers, with their drivers' settings and `cupsd.conf`
+- the drivers you added under *Admin → Printers*
+- accounts, nozzle care schedules and which scanners people see
+- who owns which private scan (not the scans themselves)
+
+**Restoring replaces the printers and nozzle care schedules.** Accounts in the backup are added or get their old password back;
+nothing else is removed. The hub checks the file first and refuses while something is printing. If the print system doesn't
+start with the restored printers, it puts yours back. It also saves the settings it replaces, so you can go back: the link is on
+the same page.
+
+To move to a new computer: copy the `scans/` folder and `.env`, start the hub there, then restore the backup. Copy the scans
+**before** restoring, or private ones have no owner and everybody sees them. Drivers for scanners are in `drivers/scanner/`; copy that
+folder too if you use it.
+
+Keep the file private. It holds password hashes, and printer addresses can include a password. Only restore backups you made
+yourself: driver scripts in them run as root.
 
 ### Switching from the original
 
@@ -684,6 +734,7 @@ nozzle care schedules.
 - The scan app only listens inside the host (or the containers' private network on Docker Desktop);
   everyone goes through the portal, which enforces private scans.
 - Account passwords are stored hashed in `data/portal/portal.db`.
+- A [backup](#backup-and-restore) holds those hashes and your printers' addresses. Only admins can download or restore one.
 - Files are sent to the hub only when you press *Print*, except the ones it has to convert for the preview. They are deleted
   right after printing, or after about 35 minutes at most, and only the browser that sent them can open them.
 - Don't expose ports 80/631 (or the inbox's FTP ports) to the internet.

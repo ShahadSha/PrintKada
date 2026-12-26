@@ -28,7 +28,7 @@ from flask import Blueprint, abort, jsonify, render_template, request, send_file
 import scanproxy
 import store
 
-SCANS_DIR = os.environ.get("SCANS_DIR", "/scans")
+SCANS_DIR = scanproxy.SCANS_DIR
 CACHE_DIR = os.path.join(tempfile.gettempdir(), "psh-view")
 CACHE_KEEP = 24 * 3600
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".tif", ".tiff"}

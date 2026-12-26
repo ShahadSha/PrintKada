@@ -27,7 +27,9 @@ from flask import (Flask, Response, abort, flash, get_flashed_messages, redirect
                    render_template, request, send_file, session, url_for)
 from werkzeug.utils import secure_filename
 
+import backup
 import care
+import phonescan
 import scanproxy
 import scanview
 import sheets
@@ -142,6 +144,7 @@ store.init()
 care.init()
 app.register_blueprint(scanproxy.bp)
 app.register_blueprint(scanview.bp)
+app.register_blueprint(phonescan.bp)
 
 _cups_user_lock = threading.Lock()
 _ppd_cache = {"at": 0.0, "data": {}}
@@ -172,7 +175,7 @@ app.jinja_env.globals["csrf_token"] = csrf_token
 
 
 def upload_limit_mb():
-    return MAX_DRIVER_UPLOAD_MB if request.endpoint == "admin_driver_upload" else MAX_UPLOAD_MB
+    return MAX_DRIVER_UPLOAD_MB if request.endpoint in ("admin_driver_upload", "admin_restore") else MAX_UPLOAD_MB
 
 
 @app.before_request
@@ -1093,8 +1096,9 @@ def print_page():
 @app.get("/scan")
 def scan():
     scanproxy.touch()
-    return render_template("scan.html", files=scanproxy.status(),
-                           no_scanner=not scanproxy.any_scanner_shown())
+    no_scanner = not scanproxy.any_scanner_shown()
+    return render_template("scan.html", files=scanproxy.status(), no_scanner=no_scanner,
+                           saved=phonescan.list_files() if no_scanner else [])
 
 
 def scanner_names():
@@ -1686,7 +1690,7 @@ def admin():
         prefill_name=queue_name_from(request.args.get("info", "")),
         prefill_driverless=driverless_uri(request.args.get("uri", "")),
         driver_choices=suggest_drivers(request.args.get("info", "")) if request.args.get("uri") else [],
-        avahi_missing=not avahi_running(),
+        avahi_missing=not avahi_running(), replaced=backup.last_replaced(),
         log_tail=log_tail, weak_password=ADMIN_PASSWORD in ("changeme", "admin", "password"),
         apt_list=(DRIVERS_DIR / "apt-packages.txt").read_text() if (DRIVERS_DIR / "apt-packages.txt").exists() else "",
     )
@@ -2060,6 +2064,48 @@ def admin_user_action(username, action):
     else:
         abort(404)
     return redirect(url_for("admin") + "#accounts")
+
+
+# ------------------------------------------------------- backup and restore ---
+def private_download(file, name):
+    resp = send_file(file, mimetype="application/zip", as_attachment=True, download_name=name, max_age=0)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/admin/backup")
+@require_admin
+def admin_backup():
+    return private_download(backup.make(), time.strftime("printscan-hub-backup-%Y-%m-%d.zip"))
+
+
+@app.get("/admin/backup/before")
+@require_admin
+def admin_backup_before():
+    """What the last restore replaced."""
+    if not backup.BEFORE.exists():
+        abort(404)
+    return private_download(backup.BEFORE, time.strftime("printscan-hub-before-restore-%Y-%m-%d.zip", time.localtime(backup.BEFORE.stat().st_mtime)))
+
+
+@app.post("/admin/restore")
+@require_admin
+def admin_restore():
+    f = request.files.get("backup")
+    if not f or not f.filename:
+        flash("Choose a backup file.", "error")
+    else:
+        try:
+            done, trouble = backup.restore(f.stream, conn, run_hub_driver, save_shown_scanners)
+            flash(done, "ok")
+            for t in trouble:
+                flash(t, "warn")
+        except backup.BackupProblem as e:
+            flash(str(e), "error")
+        except OSError as e:
+            print(f"[portal] restore failed: {e}", flush=True)
+            flash(f"The restore stopped: {e.strerror or e}. Check your printers.", "error")
+    return redirect(url_for("admin") + "#backup")
 
 
 @app.errorhandler(CupsDown)

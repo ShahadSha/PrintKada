@@ -28,6 +28,7 @@
   <a href="#tab-printers" role="tab" data-tab="printers">Printers <span class="pill">{{ printers|length }}</span></a>
   <a href="#tab-scanners" role="tab" data-tab="scanners">Scanners <span class="pill">{{ (scanners or [])|rejectattr('hidden')|list|length }}</span></a>
   <a href="#tab-accounts" role="tab" data-tab="accounts">Accounts <span class="pill">{{ users|length }}</span></a>
+  <a href="#tab-backup" role="tab" data-tab="backup">Backup</a>
 </nav>
 
 
@@ -687,6 +688,33 @@
       <input id="new-password" type="password" name="password" required minlength="8" autocomplete="new-password"></div>
     <div style="align-self:end"><button type="submit" style="margin-top:8px">Create account</button></div>
   </form>
+</div>
+</section>
+
+<section class="tab-panel" data-tab="backup" role="tabpanel">
+<div class="card" id="backup">
+  <h2>Backup</h2>
+  <p>One file with your printers, their drivers, accounts, nozzle care schedules and scanner choices. Use it to go back after a mistake, or to move to another computer.</p>
+  <a class="btn" href="{{ url_for('admin_backup') }}" download>Download backup</a>
+  <p class="small muted">Keep it private: it holds the accounts' passwords in scrambled form and your printers' addresses.
+    It doesn't hold your scans (the <code>scans</code> folder) or the admin password (<code>.env</code>). Copy those yourself.</p>
+</div>
+<div class="card" id="restore">
+  <h2>Restore</h2>
+  <p>Printers and nozzle care become what they were in the backup. Accounts in it are added, or get their old password back.
+    Other accounts, your drivers and your scans stay.</p>
+  <form method="post" action="{{ url_for('admin_restore') }}" enctype="multipart/form-data" data-busy="Restoring…"
+        onsubmit="return confirm('Replace the printers and settings of this hub with the ones in the backup?')">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label for="backup-file">Backup file</label>
+    <input id="backup-file" type="file" name="backup" accept=".zip,application/zip" required data-max-mb="{{ max_driver_mb }}">
+    <div class="size-hint small muted"></div>
+    <button type="submit">Restore</button>
+  </form>
+  <p class="small muted">Only restore backups you made yourself: driver scripts in them run on this computer. Printing stops for a few seconds.
+    Moving to a new computer? Copy the <code>scans</code> folder there first, so private scans stay private.</p>
+  {% if replaced %}<p class="small">Before the last restore ({{ replaced }}) this hub's settings were saved:
+    <a href="{{ url_for('admin_backup_before') }}" download>download them</a> and restore that file to go back.</p>{% endif %}
 </div>
 </section>
 

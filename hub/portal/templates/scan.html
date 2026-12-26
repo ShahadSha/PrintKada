@@ -2,6 +2,11 @@
 {% block title %}Scan · {{ hub_name }}{% endblock %}
 {% block main_class %}full{% endblock %}
 {% block content %}
+<style>
+  .scan-own { width:100%; max-width:960px; margin:0 auto; padding:20px 16px; } .sm-btn { padding:3px 10px; font-size:13px; font-weight:500; }
+  @media (pointer:coarse) { .sm-btn { min-height:40px; padding:9px 14px; } }
+  @media (max-width:600px) { .scan-own { padding:12px 12px 20px; } .scan-own .btn:not(.sm-btn) { display:block; text-align:center; padding:12px; } .sm-btn { border-radius:10px; } }
+</style>
 <div class="scan-bar">
   <form method="post" action="{{ url_for('scan_mode') }}" class="files-mode" title="Who can see your scans under FILES">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
@@ -34,7 +39,8 @@
     {% elif accounts_on %}
       <a class="linkish" href="{{ url_for('login') }}" title="Sign in to keep your scans private across devices">Sign in</a>
     {% endif %}
-    <a class="linkish" href="{{ scan_url }}" target="_blank" rel="noopener">Open full screen ↗</a>
+    {% if not no_scanner %}<a class="linkish" href="{{ url_for('phonescan.phone') }}">Scan with your phone</a>
+    <a class="linkish" href="{{ scan_url }}" target="_blank" rel="noopener">Open full screen ↗</a>{% endif %}
   </span>
 </div>
 {% if inbox.enabled and files.mode == 'private' %}
@@ -42,10 +48,35 @@
 {% endif %}
 <div id="scan-busy" class="scan-busy" role="status" aria-live="polite" hidden></div>
 {% if no_scanner %}
-<div class="card" style="margin:16px">
-  <h2>No scanners set up yet</h2>
-  <p>An administrator can turn on a scanner under <a href="{{ url_for('admin') }}#scanners">Admin → Scanners</a>.
-    The hub lists the scanners it found on the network there; only the ones turned on are offered here.</p>
+<div class="scan-own">
+  <div class="card">
+    <h2>Scan with your phone</h2>
+    <p>Photograph the pages. The hub finds the paper, straightens it, removes shadows and saves everything as one PDF.</p>
+    <a class="btn" href="{{ url_for('phonescan.phone') }}">Start scanning</a>
+  </div>
+  <div class="card" id="files">
+    <h2>Files</h2>
+    {% if saved %}
+    <div class="table-scroll"><table>
+      <tr><th>Name</th><th>Saved</th><th>Size</th><th></th></tr>
+      {% for f in saved[:200] %}
+      <tr><td><a href="{{ url_for('scanview.view', f=f.name) }}" style="overflow-wrap:anywhere">{{ f.name }}</a></td>
+        <td class="muted">{{ f.when }}</td><td class="muted">{{ f.size }}</td>
+        <td><div class="actions" style="justify-content:flex-end">
+          <a class="btn secondary sm-btn" href="{{ url_for('scanview.download', f=f.name) }}">Download</a>
+          <form class="inline" method="post" action="{{ url_for('phonescan.delete') }}" data-name="{{ f.name }}" onsubmit="return confirm('Delete ' + this.dataset.name + '?')">
+            <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="f" value="{{ f.name }}">
+            <button class="sm danger">Delete</button></form>
+        </div></td></tr>
+      {% endfor %}
+    </table></div>
+    {% if saved|length > 200 %}<p class="small muted">Only the newest 200 of {{ saved|length }} files are listed.</p>{% endif %}
+    {% else %}
+    <p class="muted">{% if files.mode == 'private' %}No private scans yet.{% else %}No shared scans yet.{% endif %}</p>
+    {% endif %}
+  </div>
+  <p class="small muted">Do you have a scanner? An administrator can turn it on under <a href="{{ url_for('admin') }}#scanners">Admin → Scanners</a>.
+    The hub lists the scanners it found on the network there.</p>
 </div>
 {% else %}
 <iframe class="scan-frame" src="{{ scan_url }}" title="Scanner"></iframe>

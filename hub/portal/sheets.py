@@ -264,6 +264,36 @@ def picture(source, target):
     out.save(target)
 
 
+def photos(folder, sizes, target):
+    """The pages of a phone scan (0.jpg, 1.jpg, …) as a PDF. sizes: paper of each page in millimeters."""
+    import pikepdf
+    from PIL import Image
+    out = pikepdf.new()
+    for i, (pw, ph) in enumerate(json.loads(sizes)):
+        path = Path(folder) / f"{i}.jpg"
+        try:
+            with Image.open(path) as im:
+                if im.format != "JPEG" or im.mode not in ("RGB", "L") or im.width * im.height > 40_000_000:
+                    raise SheetError(f"Page {i + 1} isn't a picture the hub can use.")
+                im.load()                                       # notices a damaged picture
+                iw, ih, gray = im.width, im.height, im.mode == "L"
+        except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as e:
+            print(e, file=sys.stderr)
+            raise SheetError(f"Page {i + 1} arrived damaged. Try again.")
+        pw, ph = pw * 72 / 25.4, ph * 72 / 25.4
+        scale = min(pw / iw, ph / ih)                           # in the middle, as large as fits
+        w, h = iw * scale, ih * scale
+        image = out.make_stream(path.read_bytes(), Type=pikepdf.Name.XObject, Subtype=pikepdf.Name.Image, Width=iw, Height=ih,
+                                BitsPerComponent=8, ColorSpace=pikepdf.Name.DeviceGray if gray else pikepdf.Name.DeviceRGB,
+                                Filter=pikepdf.Name("/DCTDecode"))
+        sheet = out.make_indirect(pikepdf.Dictionary(
+            Type=pikepdf.Name.Page, MediaBox=[0, 0, round(pw, 2), round(ph, 2)],
+            Resources=pikepdf.Dictionary(XObject=pikepdf.Dictionary({"/Im": image})),
+            Contents=out.make_stream(f"q {_numbers((w, 0, 0, h, (pw - w) / 2, (ph - h) / 2))} cm /Im Do Q".encode())))
+        out.pages.append(pikepdf.Page(sheet))
+    out.save(target)
+
+
 def margins(driver, *sizes):
     """Ask Gutenprint for the edges a printer can't print on: {size: [left, top, right, bottom]}."""
     import ctypes
@@ -293,7 +323,7 @@ def margins(driver, *sizes):
 
 if __name__ == "__main__":
     try:
-        {"build": build, "join": join, "picture": picture, "margins": margins}[sys.argv[1]](*sys.argv[2:])
+        {"build": build, "join": join, "picture": picture, "photos": photos, "margins": margins}[sys.argv[1]](*sys.argv[2:])
     except SheetError as error:
         print(f"SHEETS: {error}", file=sys.stderr)
         sys.exit(3)
