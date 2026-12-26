@@ -53,7 +53,7 @@ On the **Print** page:
   custom %, orientation, both sides, page order, a margin for hole punching, and the paper sizes, paper types, trays and qualities of the chosen printer. They come
   from its driver, so every printer shows its own.
 - **Both sides on printers that can't turn the paper**: the hub prints the fronts, tells you how to put the stack back, and
-  prints the backs. See [Booklets and printing on both sides](#booklets-and-printing-on-both-sides).
+  prints the backs. You can close the page in between and continue later. See [Booklets and printing on both sides](#booklets-and-printing-on-both-sides).
 - **Easier uploads**: drop a file anywhere on the page, see the upload progress, and cancel it. If something goes wrong, your
   file and settings stay filled in.
 
@@ -61,7 +61,7 @@ On the **Scan** page:
 
 - **Scan with your phone**, no scanner needed: photograph the pages, and the hub straightens them, removes shadows and saves
   one PDF. See [Scan with your phone](#scan-with-your-phone).
-- **Your saved scans** are listed there too when no scanner is turned on.
+- **Scanner or phone**: both are on the Scan page. Your saved scans are listed there too when no scanner is turned on.
 
 On the **Admin** page:
 
@@ -295,8 +295,17 @@ Printers that can print on both sides do it by themselves. For the others, *Both
 2. When all sheets are out, turn the whole stack over like the page of a book, and put it back with the same edge going in first.
 3. Press **Print the backs**.
 
+**You don't have to stay on the page.** The hub keeps the job, also when you close the browser or the hub restarts. Every page
+then shows a reminder with a *Continue* button, and the Print page tells you when the fronts are done. Only your browser sees it, or
+your account if you're signed in. If the fronts were canceled, you can print them again from there. After a day without printing the
+hub deletes it.
+
+**Don't want to wait for the button?** Put exactly as many sheets in the printer as the job needs, and press *Print the backs*
+right after *Print*. The printer stops when it runs out of paper. Turn the stack over, put it back, and press the paper button on the
+printer. Try this with a short document first, because printers differ.
+
 **More sheets than the tray holds?** Set *Sheets at a time*. The hub then prints the fronts and backs of the first part, asks
-you to load more paper, and goes on with the next part. Keep the page open until the last part is printed.
+you to load more paper, and goes on with the next part.
 
 Printers stack paper differently, so try it with 3 or 4 pages first. If the backs land on the wrong sheets or upside down, tick
 *Print the backs in the opposite order* or *Turn the backs upside down* next time. Your browser remembers it for that printer.
@@ -736,7 +745,8 @@ nozzle care schedules.
 - Account passwords are stored hashed in `data/portal/portal.db`.
 - A [backup](#backup-and-restore) holds those hashes and your printers' addresses. Only admins can download or restore one.
 - Files are sent to the hub only when you press *Print*, except the ones it has to convert for the preview. They are deleted
-  right after printing, or after about 35 minutes at most, and only the browser that sent them can open them.
+  right after printing, or after about 35 minutes at most, and only the browser that sent them can open them. When you turn the
+  paper over by hand, the hub keeps the document until the backs are printed, for a day at most (`data/portal/turns/`).
 - Don't expose ports 80/631 (or the inbox's FTP ports) to the internet.
 - To shrink the image by ~400 MB, set `INSTALL_OFFICE=false` in `.env` and rebuild.
   Office files then have to be saved as PDF before uploading.

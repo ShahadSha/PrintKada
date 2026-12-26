@@ -4,6 +4,8 @@
 {% block content %}
 <style>
   .scan-own { width:100%; max-width:960px; margin:0 auto; padding:20px 16px; } .sm-btn { padding:3px 10px; font-size:13px; font-weight:500; }
+  .scan-ways { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)); gap:0 20px; } .scan-ways .card { display:flex; flex-direction:column; align-items:flex-start; } .scan-ways p { flex:1; }
+  @media (max-width:600px) { .scan-ways .btn { align-self:stretch; } }
   @media (pointer:coarse) { .sm-btn { min-height:40px; padding:9px 14px; } }
   @media (max-width:600px) { .scan-own { padding:12px 12px 20px; } .scan-own .btn:not(.sm-btn) { display:block; text-align:center; padding:12px; } .sm-btn { border-radius:10px; } }
 </style>
@@ -39,7 +41,7 @@
     {% elif accounts_on %}
       <a class="linkish" href="{{ url_for('login') }}" title="Sign in to keep your scans private across devices">Sign in</a>
     {% endif %}
-    {% if not no_scanner %}<a class="linkish" href="{{ url_for('phonescan.phone') }}">Scan with your phone</a>
+    {% if not no_scanner %}<a class="btn secondary sm-btn" href="{{ url_for('phonescan.phone') }}">Scan with your phone</a>
     <a class="linkish" href="{{ scan_url }}" target="_blank" rel="noopener">Open full screen ↗</a>{% endif %}
   </span>
 </div>
@@ -49,10 +51,21 @@
 <div id="scan-busy" class="scan-busy" role="status" aria-live="polite" hidden></div>
 {% if no_scanner %}
 <div class="scan-own">
-  <div class="card">
-    <h2>Scan with your phone</h2>
-    <p>Photograph the pages. The hub finds the paper, straightens it, removes shadows and saves everything as one PDF.</p>
-    <a class="btn" href="{{ url_for('phonescan.phone') }}">Start scanning</a>
+  <div class="scan-ways">
+    <div class="card">
+      <h2>Scan with a scanner</h2>
+      {% if found %}
+      <p>The hub found a scanner, but none is turned on yet. Turn it on, and the scan app opens right here.</p>
+      {% else %}
+      <p>No scanner found yet. Connect one by USB or put it on the same network, then turn it on. The scan app then opens right here.</p>
+      {% endif %}
+      <a class="btn" href="{{ url_for('admin') }}#scanners">Set up a scanner</a>
+    </div>
+    <div class="card">
+      <h2>Scan with your phone</h2>
+      <p>Photograph the pages. The hub finds the paper, straightens it, removes shadows and saves everything as one PDF.</p>
+      <a class="btn" href="{{ url_for('phonescan.phone') }}">Start scanning</a>
+    </div>
   </div>
   <div class="card" id="files">
     <h2>Files</h2>
@@ -75,8 +88,6 @@
     <p class="muted">{% if files.mode == 'private' %}No private scans yet.{% else %}No shared scans yet.{% endif %}</p>
     {% endif %}
   </div>
-  <p class="small muted">Do you have a scanner? An administrator can turn it on under <a href="{{ url_for('admin') }}#scanners">Admin → Scanners</a>.
-    The hub lists the scanners it found on the network there.</p>
 </div>
 {% else %}
 <iframe class="scan-frame" src="{{ scan_url }}" title="Scanner"></iframe>

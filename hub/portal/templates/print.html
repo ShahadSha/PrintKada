@@ -3,6 +3,44 @@
 {% block content %}
 {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
 
+<div class="card turn" id="turn" hidden>
+  <strong id="turn-title" role="status"></strong>
+  <div class="flash error" id="turn-error" role="alert" hidden></div>
+  <div id="turn-more">
+    <ol>
+      <li>Wait until the backs have come out, then put the finished sheets aside. Keep the parts in order.</li>
+      <li>Load <span id="turn-load"></span> of blank paper.</li>
+    </ol>
+  </div>
+  <div id="turn-backs">
+    <ol>
+      <li>Wait until <span id="turn-count"></span> have come out.</li>
+      <li>Turn the whole stack over, like turning a page in a book.</li>
+      <li>Put it back into the printer with the same edge going in first.</li>
+    </ol>
+    <details class="more" id="turn-early"><summary>Don't want to wait for this button?</summary>
+      <p class="small">If the printer has exactly <span id="turn-exact"></span> in it, press <em>Print the backs</em> now. The printer
+        stops when the paper runs out. Turn the stack over, put it back, and press the paper button on the printer. Try it once with
+        a short document.</p>
+    </details>
+    <details class="more" id="turn-wrong"><summary>Backs come out wrong?</summary>
+      <div class="checks">
+        <label><input type="checkbox" id="turn-order"> Print the backs in the opposite order</label>
+        <label><input type="checkbox" id="turn-over"> Turn the backs upside down</label>
+      </div>
+      <p class="small muted">Printers stack paper in different ways, so try it with a short document first. If the backs land on the wrong
+        sheets or upside down, tick the matching box next time. This browser remembers it for this printer.</p>
+    </details>
+  </div>
+  <div class="actions"><button type="button" id="turn-again" hidden></button>
+    <button type="button" id="turn-go"></button>
+    <button type="button" class="secondary" id="turn-stop">Stop here</button></div>
+  <p class="small muted" id="turn-keep">You can leave this page, or close it. The hub remembers this for a day, and you find it here again.</p>
+  <div class="small" id="turn-others" hidden></div>
+</div>
+<script type="application/json" id="turn-config">{{ {"turns": turns, "url": url_for('print_turns'), "csrf": csrf_token()}|tojson }}</script>
+<script src="{{ url_for('static', filename='turn.js', v=turn_version) }}" defer></script>
+
 <div class="card">
   <h1 class="not-phone">Print a document</h1>
   <p class="muted small not-phone">Nothing to install. Upload a file and it prints on the printer you pick.
@@ -211,29 +249,6 @@
         <button type="button" class="sm secondary" id="upload-cancel">Cancel</button></div>
       <div class="upload-bar" role="progressbar" aria-label="Upload" aria-valuemin="0" aria-valuemax="100"><div></div></div>
       <div class="small muted" id="upload-detail"></div>
-    </div>
-    <div class="upload turn" id="turn" role="status" hidden>
-      <strong id="turn-title" aria-live="polite"></strong>
-      <div id="turn-more">
-      <ol>
-        <li>Wait until the backs have come out, then put the finished sheets aside. Keep the parts in order.</li>
-        <li>Load <span id="turn-load"></span> of blank paper.</li>
-      </ol></div>
-      <div id="turn-backs">
-      <ol>
-        <li>Wait until <span id="turn-count"></span> have come out.</li>
-        <li>Turn the whole stack over, like turning a page in a book.</li>
-        <li>Put it back into the printer with the same edge going in first.</li>
-      </ol>
-      <div class="checks">
-        <label><input type="checkbox" id="turn-order"> Print the backs in the opposite order</label>
-        <label><input type="checkbox" id="turn-over"> Turn the backs upside down</label>
-      </div>
-      <p class="small muted">Printers stack paper in different ways, so try it with a short document first. If the backs land on the wrong
-        sheets or upside down, tick the matching box next time. This browser remembers it for this printer.</p>
-      </div>
-      <div class="actions"><button type="button" id="turn-go">Print the backs</button>
-        <button type="button" class="secondary" id="turn-stop">Stop here</button></div>
     </div>
   </form>
   <dialog class="sheet-view" id="sheet-view" aria-label="Enlarged page">

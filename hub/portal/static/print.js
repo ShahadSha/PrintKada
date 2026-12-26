@@ -820,7 +820,6 @@
     files = [...files];
     const room = cfg.maxFiles - parts.length;
     fail(files.length > room ? 'Up to ' + cfg.maxFiles + ' files fit in one print. The rest was left out.' : '');
-    $('turn').hidden = true;
     arrange(() => files.slice(0, room).forEach(file => parts.push({file, picked: new Set(),
       bad: cfg.accepted.includes(ext(file.name)) ? '' : 'This type of file can’t be printed. Choose another, or save it as PDF first.'})));
     readFiles();
@@ -834,7 +833,7 @@
   // Drop anywhere on the page: missing the box would otherwise open the file in the browser.
   let depth = 0;
   const files = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
-  const busy = () => !panel.hidden || !$('turn').hidden;
+  const busy = () => !panel.hidden;
   window.addEventListener('dragenter', e => { if (files(e)) { depth++; box.classList.toggle('over', !busy()); } });
   window.addEventListener('dragleave', e => { if (files(e) && --depth <= 0) { depth = 0; box.classList.remove('over'); } });
   window.addEventListener('dragover', e => { if (files(e)) e.preventDefault(); });
@@ -908,7 +907,7 @@
       marks: s.marks.map(m => m.map(round))}))});
   }
   function sent(r) {
-    kept = null; title.textContent = 'Sent'; turning = false; rememberLast();
+    kept = null; title.textContent = 'Sent'; rememberLast();
     try { if (fields.layout.value === 'mini') sessionStorage.setItem('print-mini', '1'); } catch (e) { /* storage switched off */ }
     location.replace(r.next);
   }
@@ -923,45 +922,13 @@
     else send(form.action, words, {plan: planText(sides, set), sides: set.both ? 'two-sided-' + set.edge + '-edge' : 'one-sided'}, sent);
   });
 
-  // Both sides on a printer that can't turn the paper: the fronts are printed, now the backs.
-  let turning = false;
+  /* Both sides on a printer that can't turn the paper. The hub gets all of it at once, prints the fronts and
+     keeps the backs, so this page can be closed meanwhile. turn.js shows what to do next. */
   function byHand(runs, copies, set, words) {
-    const box = $('turn'), order = $('turn-order'), over = $('turn-over'), go = $('turn-go'), key = 'print-backs:' + fields.printer.value;
-    const many = runs.length > 1, part = i => many ? 'Part ' + (i + 1) + ' of ' + runs.length + ': ' : '';
-    let saved = '';
-    try { saved = localStorage.getItem(key) || ''; } catch (e) { /* storage switched off */ }
-    order.checked = saved.includes('order'); over.checked = saved.includes('over');
-    const again = ask => { ask(); setTimeout(() => { area.inert = true; }, 0); };
-    const open = (text, backs, label) => {
-      $('turn-title').textContent = text; go.textContent = label;
-      $('turn-backs').hidden = !backs; $('turn-more').hidden = backs;
-      turning = true; area.inert = true; box.hidden = false; box.scrollIntoView({block: 'nearest'}); go.focus({preventScroll: true});
-    };
-    const fronts = i => send(form.action, i ? {...words, failed: () => again(() => askFronts(i))} : words,
-      {plan: planText(runs[i].map(s => s[0]), set), sides: 'one-sided', copies, keep: '1'}, (r, stop) => { stop(''); askBacks(i); });
-    const askFronts = i => {
-      $('turn-load').textContent = plural(runs[i].length * copies, 'sheet');
-      open('Part ' + i + ' of ' + runs.length + ' is on its way. Next, part ' + (i + 1) + ':', false, 'Print the next fronts');
-      go.onclick = () => { box.hidden = true; fronts(i); };
-    };
-    const askBacks = i => {
-      $('turn-count').textContent = plural(runs[i].length * copies, 'sheet');
-      open(part(i) + (many ? 'the' : 'The') + ' fronts are on their way. Now the backs:', true, 'Print the backs');
-      go.onclick = () => {
-        try { localStorage.setItem(key, (order.checked ? 'order ' : '') + (over.checked ? 'over' : '')); } catch (e) { /* storage switched off */ }
-        box.hidden = true;
-        const backs = runs[i].map(s => s[1]), more = i + 1 < runs.length;
-        // Turned like the page of a book, the paper is the right way up for the long edge; for the short edge the backs go upside down.
-        const extra = {plan: planText(order.checked ? backs.reverse() : backs, set, (set.edge === 'short') !== over.checked), sides: 'one-sided', copies};
-        if (more) extra.keep = '1';
-        send(form.action, {work: 'Sending the back sides to the printer…', failed: () => again(() => askBacks(i))}, extra,
-          more ? (r, stop) => { stop(''); askFronts(i + 1); } : sent);
-      };
-    };
-    $('turn-stop').onclick = () => { turning = false; box.hidden = true; area.inert = false; forget(); };
-    fronts(0);
+    const plan = part => JSON.parse(planText(part, set));
+    send(form.action, words, {turn: JSON.stringify({edge: set.edge, runs: runs.map(run => [plan(run.map(s => s[0])), plan(run.map(s => s[1]))])}),
+      sides: 'one-sided', copies}, sent);
   }
-  window.addEventListener('beforeunload', e => { if (turning) e.preventDefault(); });
   window.addEventListener('pagehide', () => {
     if (!panel.hidden) return;                       // the hub may still be printing from them; it cleans up by itself later
     discard([...new Set([kept, ...parts.map(p => p.kept)])]); kept = null; parts.forEach(p => { p.kept = null; });

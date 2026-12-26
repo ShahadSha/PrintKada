@@ -83,10 +83,11 @@ def sweep():
             drop(folder)
 
 
-def start():
-    """Delete old uploads in the background too, so they don't stay until the next one."""
+def start(*also):
+    """Delete old uploads in the background too, so they don't stay until the next one. also: more to clean up."""
     def loop():
         while True:
             time.sleep(300)
-            sweep()
+            for clean in (sweep, *also):
+                clean()
     threading.Thread(target=loop, daemon=True).start()

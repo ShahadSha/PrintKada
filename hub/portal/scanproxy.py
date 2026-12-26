@@ -424,6 +424,11 @@ def any_scanner_shown():
     return any(d.get("key") in shown for d in _detected_devices())
 
 
+def scanner_found():
+    """True if the scan app found a scanner, turned on or not."""
+    return bool(_detected_devices())
+
+
 def _escl_url(device_id):
     """eSCL address of a scanner the scan app found, from scanners-detected.json."""
     return next((d.get("url") for d in _detected_devices() if d.get("id") == device_id and d.get("url")), None)
