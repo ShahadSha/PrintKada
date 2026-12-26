@@ -624,6 +624,7 @@ anything you had to change.
 | `data/cups/` | CUPS state: printers, their PPDs, `cupsd.conf`. Back this up. |
 | `data/portal/` | Accounts, nozzle care schedules, and which private scan belongs to whom (`portal.db`). Back this up too. Also each device's scan preview and session info (`previews/`), which can be deleted |
 | `data/shared/` | Scanners the scan app detected, and the ones shown on the Admin page (`scanners-hidden.json`) |
+| Docker volume `print-jobs` | Print jobs that are still waiting, and the job list of the last day. No need to back it up |
 | `drivers/printer/`, `drivers/scanner/` | Drivers to re-install on every rebuild |
 | `scans/` | Scanned files (shared by the scan app, the printer's FTP/SMB inbox, and the hub's View & rotate page) |
 | `hub/` | Print hub image: CUPS + portal (`hub/portal/app.py`) |
@@ -644,7 +645,7 @@ git pull
 docker compose build --pull && docker compose up -d
 ```
 
-Your printers (`data/cups`), accounts and schedules (`data/portal`) are kept, and your drivers are re-installed from
+Your printers (`data/cups`), accounts and schedules (`data/portal`) and waiting print jobs are kept, and your drivers are re-installed from
 `drivers/`. The first start after a rebuild takes longer while the drivers install.
 
 ### Switching from the original

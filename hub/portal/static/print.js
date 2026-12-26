@@ -15,7 +15,7 @@
   const empty = box.querySelector('.filebox-empty'), rows = $('file-list'), more = $('file-more');
   const panel = $('upload'), bar = panel.querySelector('.upload-bar'), title = $('upload-title'), detail = $('upload-detail');
   const cancel = $('upload-cancel'), error = $('upload-error');
-  const preview = $('preview'), grid = $('preview-pages'), note = $('preview-note'), view = $('sheet-view');
+  const lost = $('settings-lost'), preview = $('preview'), grid = $('preview-pages'), note = $('preview-note'), view = $('sheet-view');
   const PICTURES = ['.jpg', '.jpeg', '.png', '.gif', '.bmp'];      // the browser shows these itself; the hub converts the rest
 
   let printer = null;            // what the chosen printer offers; null for one without a driver
@@ -385,7 +385,11 @@
   /* Show everything again after a change. */
   function update() {
     if (!parts.length) { button.disabled = false; return; }              // the browser asks for a file then
-    if (!ready) return;
+    if (!ready) {
+      button.disabled = true;
+      if (doc && !lost.hidden) $('preview-title').textContent = 'The preview needs the printer’s settings';
+      return;
+    }
     if (!doc) { button.disabled = !!blocked(); return; }
     const set = printer && settings(), pages = list(), several = set && (set.each !== 1 || set.both);
     sides = set && pages.length ? makePlan(pages, doc.size, set) : [];
@@ -590,13 +594,20 @@
     if (printer) stored.set('print-last:' + fields.printer.value, current());
   }
 
+  $('settings-again').addEventListener('click', loadPrinter);
   async function loadPrinter() {
     const name = fields.printer.value;
     ready = false; button.disabled = true;
+    lost.hidden = true;
     let answer = null;
-    try { answer = await (await fetch(cfg.settings + encodeURIComponent(name))).json(); } catch (e) { console.warn(e); }
-    if (name !== fields.printer.value) return;                          // changed again meanwhile
-    printer = answer && answer.settings; ready = true;
+    for (let i = 0; !answer && i < 3; i++) {
+      if (i) await new Promise(next => setTimeout(next, i * 700));
+      if (name !== fields.printer.value) return;                        // changed again meanwhile
+      try { const r = await fetch(cfg.settings + encodeURIComponent(name)); if (r.ok) answer = await r.json(); } catch (e) { console.warn(e); }
+    }
+    if (name !== fields.printer.value) return;
+    if (!answer) { lost.hidden = false; update(); return; }                       // without them the file would go out unchanged
+    printer = answer.settings; ready = true;
     form.querySelectorAll('[data-js]').forEach(el => { el.hidden = !printer; if (el.tagName === 'OPTION') el.disabled = !printer; });
     form.querySelectorAll('[data-layout]').forEach(el => { el.hidden = !printer; });
     if (printer) {
@@ -951,7 +962,10 @@
     fronts(0);
   }
   window.addEventListener('beforeunload', e => { if (turning) e.preventDefault(); });
-  window.addEventListener('pagehide', () => { discard([...new Set([kept, ...parts.map(p => p.kept)])]); kept = null; parts.forEach(p => { p.kept = null; }); });
+  window.addEventListener('pagehide', () => {
+    if (!panel.hidden) return;                       // the hub may still be printing from them; it cleans up by itself later
+    discard([...new Set([kept, ...parts.map(p => p.kept)])]); kept = null; parts.forEach(p => { p.kept = null; });
+  });
 
   // ------------------------------------------------------------- start ---
   box.classList.add('on');

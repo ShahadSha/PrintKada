@@ -25,6 +25,10 @@ elif grep -qE '^\s*Listen\s+[^/]' /etc/cups/cupsd.conf; then
 else
   echo "Port $CUPS_PORT" >> /etc/cups/cupsd.conf
 fi
+# Stopping the hub stops CUPS without a warning, and it saves changes and new jobs up to 30 s late.
+if ! grep -qiE '^\s*DirtyCleanInterval\s' /etc/cups/cupsd.conf; then
+  printf '\n# Added by the hub: save changes and new jobs at once\nDirtyCleanInterval 0\n' >> /etc/cups/cupsd.conf
+fi
 
 # --- 2. Admin account (used by CUPS web admin AND the portal admin page) ----
 if [ -z "$ADMIN_PASSWORD" ]; then

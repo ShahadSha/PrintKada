@@ -27,6 +27,7 @@ services:
       - ./data/cups:/etc/cups          # printers, PPDs, cupsd.conf (persistent)
       - ./data/portal:/data/portal     # accounts + who owns which private scan
       - ./data/shared:/data/shared     # scanners detected by the scanner container / hidden list
+      - print-jobs:/var/spool/cups     # waiting print jobs, so updating the hub doesn't lose them
       - ./scans:/scans                 # saved scans: the View & rotate page reads and rewrites them
       - ./drivers/printer:/drivers     # drivers to (re)install on every rebuild
       - /dev/bus/usb:/dev/bus/usb
@@ -78,3 +79,6 @@ services:
       TZ: ${TZ:-America/New_York}
     volumes:
       - ./scans:/scans
+
+volumes:
+  print-jobs:

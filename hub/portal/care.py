@@ -19,7 +19,6 @@ import cups
 import store
 
 CHECK_EVERY = 300                # seconds between checks
-RETRY_AFTER = 86400              # a page that was canceled or failed is tried again a day later
 JOB_NAME = "Nozzle care"
 PARTS = {1: 1, 2: 1, 4: 1, 8: 2, 12: 3}      # pages on one sheet: columns they're printed in
 MAX_ROUNDS = 3                   # cleanings in a row before it says to let the printer rest
@@ -80,17 +79,12 @@ def forget(printer):
 
 def next_due(row):
     """When the next page is planned (epoch seconds): that many days on the calendar after the last one, whatever
-    the time was, at the start of the allowed hours."""
-    base = max(row["started"], row["last_care"], row["last_print"] if row["only_idle"] else 0)
-    due = (datetime.fromtimestamp(base) + timedelta(days=row["every_days"])).replace(
-        hour=row["hour_from"], minute=0, second=0, microsecond=0)
-    if row["error"]:
-        due = max(due, datetime.fromtimestamp(row["tried"] + RETRY_AFTER))
-    if due.hour < row["hour_from"]:
-        due = due.replace(hour=row["hour_from"], minute=0, second=0)
-    elif due.hour >= row["hour_to"]:
-        due = (due + timedelta(days=1)).replace(hour=row["hour_from"], minute=0, second=0)
-    return due.timestamp()
+    the time was, at the start of the allowed hours. One that was canceled or failed is tried again the next day."""
+    def later(since, days):
+        return (datetime.fromtimestamp(since) + timedelta(days=days)).replace(
+            hour=row["hour_from"], minute=0, second=0, microsecond=0).timestamp()
+    due = later(max(row["started"], row["last_care"], row["last_print"] if row["only_idle"] else 0), row["every_days"])
+    return max(due, later(row["tried"], 1)) if row["error"] else due
 
 
 def is_due(row, now):
@@ -368,11 +362,14 @@ def view(row, now=None):
     now = now or time.time()
     fmt = lambda t: time.strftime("%a %b %d", time.localtime(t)) if t else ""
     due = next_due(row) if row["enabled"] else 0
+    planned = max(due, now) if due else 0
+    if due and due < now and datetime.fromtimestamp(now).hour >= row["hour_to"]:
+        planned = (datetime.fromtimestamp(now) + timedelta(days=1)).timestamp()      # too late for today
     every, unit = split_days(row["every_days"])
     label = f"every {unit[:-1]}" if every == 1 else f"every {every} {unit}"
     return {**row, "every": every, "unit": unit, "label": label, "waiting": row["job"] is not None,
             "max_rounds": MAX_ROUNDS,
-            "next_str": "today" if due and due < now + 86400 and fmt(max(due, now)) == fmt(now) else fmt(due),
+            "next_str": "today" if due and fmt(planned) == fmt(now) and planned < now + 86400 else fmt(planned),
             "last_print_str": fmt(max(row["last_print"], row["last_care"])), "last_care_str": fmt(row["last_care"]),
             # Remind people to load the part-used sheet, from a day before it's needed.
             "load_sheet": bool(row["enabled"] and row["next_part"] > 1 and row["job"] is None and due - now < 86400)}

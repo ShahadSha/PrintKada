@@ -74,6 +74,8 @@
           <option value="{{ p.name }}" {% if p.default %}selected{% endif %}>{{ p.info }}{% if p.location %} ({{ p.location }}){% endif %}{% if p.state == 'stopped' %} [stopped]{% endif %}</option>
         {% endfor %}
       </select>
+      <div class="flash error" id="settings-lost" role="alert" style="margin:10px 0 0" hidden>Couldn’t load this printer’s settings.
+        <button type="button" class="sm secondary" id="settings-again">Try again</button></div>
       <div class="pair">
         <div><label for="copies">Copies</label>
           <input id="copies" type="number" name="copies" value="1" min="1" max="99"></div>

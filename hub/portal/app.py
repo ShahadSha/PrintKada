@@ -148,8 +148,18 @@ _ppd_cache = {"at": 0.0, "data": {}}
 
 
 # ---------------------------------------------------------------- helpers ---
+class CupsDown(RuntimeError):
+    """The print system isn't answering, for example while it restarts."""
+
+
+CUPS_DOWN = "The print system isn't answering right now. Try again in a moment."
+
+
 def conn():
-    return cups.Connection()
+    try:
+        return cups.Connection()
+    except RuntimeError as e:
+        raise CupsDown(str(e)) from e
 
 
 def csrf_token():
@@ -1227,7 +1237,7 @@ def print_settings(printer):
         try:
             sides = conn().getPrinterAttributes(printer, requested_attributes=["sides-supported"]).get("sides-supported", [])
         except (cups.IPPError, RuntimeError):
-            sides = []
+            raise PrintProblem(CUPS_DOWN)        # not a guess: the page would plan the sheets for the wrong printer
         offers["duplex"] = any(x.startswith("two-sided") for x in ([sides] if isinstance(sides, str) else sides))
     return offers
 
@@ -1391,6 +1401,8 @@ def send_to_printer(printer, path, filename, options):
                 cups.setUser("root")
     except cups.IPPError as e:
         raise PrintProblem(f"Printer rejected the job: {e.args[-1] if e.args else e}")
+    except CupsDown:
+        raise PrintProblem(CUPS_DOWN)
     return f"Sent \u201c{filename}\u201d to {printer} (job {job})."
 
 
@@ -2035,6 +2047,14 @@ def admin_user_action(username, action):
     else:
         abort(404)
     return redirect(url_for("admin") + "#accounts")
+
+
+@app.errorhandler(CupsDown)
+def cups_down(_):
+    if request.method == "GET":              # going back could end up here again and again
+        return render_template("result.html", title="Can't reach the print system", ok=False, show_status=False, output=CUPS_DOWN), 503
+    flash(CUPS_DOWN, "error")
+    return upload_reply(redirect(request.referrer or url_for("index")))
 
 
 @app.errorhandler(413)
