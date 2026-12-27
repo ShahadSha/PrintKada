@@ -1,3 +1,60 @@
+{% set PRINTER_WORDS = {'idle': 'Ready', 'printing': 'Printing', 'stopped': 'Paused', 'waiting': 'Waiting', 'offline': 'Offline'} %}
+{% set JOB_WORDS = {'pending': 'Waiting', 'held': 'On hold', 'printing': 'Printing…', 'stopped': 'Stopped', 'canceled': 'Canceled', 'aborted': 'Failed', 'completed': 'Done'} %}
+{% macro state_pill(p) -%}
+  <span class="pill {{ p.state }}">{{ PRINTER_WORDS.get(p.state, p.state) }}</span>
+{%- endmacro %}
+
+{% macro printer_state(p) -%}
+  {{ state_pill(p) }}{% if p.state in ('offline', 'waiting') and not p.alerts %}<br><span class="muted small">Is the printer switched on?</span>
+  {%- else %}<br>{{ alerts(p) }}{% if p.message and not p.alerts and p.state != 'idle' %}<span class="muted small not-phone">{{ p.message }}</span>{% endif %}{% endif %}
+{%- endmacro %}
+
+{# The rows for printers in the Status card on Home. #}
+{% macro home_printers(printers) -%}
+  {% for p in printers %}
+    <tr>
+      <td><strong>{{ p.info }}</strong>{% if p.default %} <span class="pill">default</span>{% endif %}<br>
+          <span class="muted small">{{ p.location or (p.device_model or p.model) }}</span></td>
+      <td>{{ printer_state(p) }}</td>
+      <td>{{ supplies(p) }}</td>
+      <td style="text-align:right">{{ device_link(p.web, "Settings") }}</td>
+    </tr>
+  {% endfor %}
+{%- endmacro %}
+
+{% macro cancel_button(j) -%}
+  <form class="inline" method="post" action="{{ url_for('cancel_job', job_id=j.id) }}" data-quiet data-ask="{% if j.name %}Cancel “{{ j.name }}”?{% else %}Cancel this job? It may be someone else’s.{% endif %}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button class="sm danger">Cancel</button></form>
+{%- endmacro %}
+
+{# What is printing, waiting, or finished within the last minute. #}
+{% macro print_queue(jobs) -%}
+  {% if jobs %}<div class="card queue"><h2>Print queue</h2>
+  {% for j in jobs %}<div class="queue-job"><div><strong>{{ j.name or "Document" }}</strong>
+      <div class="small muted">{{ j.on }}{% if j.user and j.user not in ('web', 'root', 'anonymous', 'test-page') %} · {{ j.user }}{% endif %}
+      {%- if j.state == 'blocked' %} · {% if j.printer_state == 'stopped' %}the printer is paused{% else %}starts when the printer is on{% endif %}{% endif %}</div></div>
+    <span class="pill {{ j.state }}">{{ 'Waiting' if j.state == 'blocked' else JOB_WORDS.get(j.state, j.state) }}</span>
+    {% if j.active %}{{ cancel_button(j) }}{% endif %}</div>{% endfor %}
+  </div>{% endif %}
+{%- endmacro %}
+
+{% macro recent_jobs(jobs) -%}
+  {% if jobs %}<div class="card">
+  <h2>Recent jobs</h2>
+  <div class="table-scroll jobs"><table>
+    <tr><th>#</th><th>Document</th><th>Printer</th><th>By</th><th>When</th><th>Status</th><th></th></tr>
+    {% for j in jobs %}
+    <tr>
+      <td>{{ j.id }}</td><td>{% if j.name %}{{ j.name }}{% else %}<span class="muted">Document</span>{% endif %}</td><td>{{ j.printer }}</td><td>{{ j.user }}</td>
+      <td class="muted">{{ j.when }}</td><td><span class="pill {{ j.state }}">{{ JOB_WORDS.get(j.state, j.state) }}</span></td>
+      <td>{% if j.active %}{{ cancel_button(j) }}{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table></div>
+</div>{% endif %}
+{%- endmacro %}
+
 {% macro alerts(p) -%}
   {% for a in p.alerts or [] %}<span class="alert {{ a.sev }}">{{ a.text }}</span>{% endfor %}
 {%- endmacro %}
@@ -14,7 +71,7 @@
     </div>
     {% endfor %}
   </div>
-  {% else %}<span class="muted small">Not reported</span>{% endif %}
+  {% else %}<span class="muted small not-phone">Not reported</span>{% endif %}
   {% if p.trays %}
   <div class="muted small" style="margin-top:6px" title="Paper as reported by each tray. An empty photo tray doesn't stop normal printing.">
     Paper: {% for t in p.trays %}{{ t.label }} {{ 'empty' if t.problem else 'loaded' }}{% if not loop.last %} · {% endif %}{% endfor %}

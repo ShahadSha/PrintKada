@@ -1,13 +1,14 @@
 {# Parts of Admin → Printers that change by themselves. Rendered with the page, then
    refreshed by /admin/printers/live (elements marked data-live). #}
-{% from "_status.html" import alerts %}
+{% from "_status.html" import alerts, state_pill %}
 
 {% macro status_cell(p) -%}
   {% if p.disabled %}<span class="pill stopped" title="Not taking jobs, hidden from the Print page, not shared">disabled</span>
-  {% else %}<span class="pill {{ p.state }}">{{ p.state }}</span>{% endif %}
-  {% if p.state == 'waiting' and not p.alerts %}<br><span class="small">Is the printer on?</span>{% endif %}
+  {% else %}{{ state_pill(p) }}{% endif %}
+  {% if p.state == 'offline' %}<br><span class="muted small">{% if p.host %}No answer from {{ p.host }}.{% else %}Not found on USB.{% endif %} Is it switched on?</span>
+  {% elif p.state == 'waiting' and not p.alerts %}<br><span class="small">Is the printer on?</span>{% endif %}
   <br>{{ alerts(p) }}
-  {% if p.message and not p.alerts and p.state != 'waiting' %}<br><span class="muted small">{{ p.message }}</span>{% endif %}
+  {% if p.message and not p.alerts and p.state not in ('waiting', 'offline') %}<br><span class="muted small">{{ p.message }}</span>{% endif %}
   {% if not p.disabled and p.state == 'stopped' %}{{ button(url_for('admin_printer_action', name=p.name, action='resume'), 'Resume') }}{% endif %}
   {% if p.jobs %}<div class="small" style="margin-top:4px">{{ p.jobs }} job{{ '' if p.jobs == 1 else 's' }} in the queue
     {{ button(url_for('admin_printer_action', name=p.name, action='cancelall'), 'Cancel all', cls='danger', ask='Cancel everything waiting on ' ~ p.name ~ '?') }}</div>{% endif %}

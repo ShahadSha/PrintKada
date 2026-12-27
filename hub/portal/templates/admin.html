@@ -155,8 +155,8 @@
   </script>{% endif %}
 </div>
 
-<div class="card" id="add-printer" style="scroll-margin-top:12px">
-  <h2>Add a printer</h2>
+<details class="card part" id="add-printer" {{ 'open' if devices is not none or prefill_uri or prefill_model or not printers }}>
+  <summary><h2>Add a printer</h2><span class="muted small">Search the network and USB, or type an address</span></summary>
 
   <label>1. Find the printer, then press <em>Add</em> next to it</label>
   <form method="get" action="{{ url_for('admin') }}#add-printer" class="actions" data-busy="Searching…">
@@ -405,10 +405,10 @@
       document.getElementById('uri').focus();
     });
   })();
-  </script></div>
+  </script></details>
 
-<div class="card" id="drivers">
-  <h2>Drivers</h2>
+<details class="card part" id="drivers">
+  <summary><h2>Drivers</h2><span class="muted small">For older printers that need one</span></summary>
   <p class="muted small">Most printers from the last ~10 years need nothing here: add them with the built-in
     <code>everywhere</code> driver. The hub also already includes about 22,000 drivers for older models.
     If your printer still isn't covered, use <strong>one</strong> of these:</p>
@@ -517,7 +517,7 @@
     <div><pre>{{ apt_list or '(none)' }}</pre></div></details>
   <details class="fold" style="margin-top:8px"><summary>Install log</summary>
     <div><pre>{{ log_tail or '(empty)' }}</pre></div></details>
-</div>
+</details>
 </section>
 
 <section class="tab-panel" data-tab="scanners" role="tabpanel">
@@ -750,8 +750,17 @@
       history.replaceState(null, '', '#tab-' + t.dataset.tab);
     });
   });
-  window.addEventListener('hashchange', function () { show(fromHash()); });
-  show(fromHash());
+  // Add a printer and Drivers are folded away: a link to one of them, or to something inside, opens it.
+  function unfold() {
+    var id = location.hash.slice(1), el = id && document.getElementById(id), part = el && el.closest('details.part');
+    if (part && !part.open) { part.open = true; el.scrollIntoView(); }
+  }
+  window.addEventListener('hashchange', function () { show(fromHash()); unfold(); });
+  document.addEventListener('click', function (e) {          // the same link again doesn't change the hash
+    var a = e.target.closest('a[href^="#"]:not([data-tab])');
+    if (a && a.hash === location.hash) setTimeout(unfold, 0);
+  });
+  show(fromHash()); unfold();
 })();
 </script>
 {% endblock %}

@@ -58,6 +58,9 @@ On the **Print** page:
   print only the rest. See [Stopping a print job and printing the rest](#stopping-a-print-job-and-printing-the-rest).
 - **Easier uploads**: drop a file anywhere on the page, see the upload progress, and cancel it. If something goes wrong, your
   file and settings stay filled in.
+- **Print queue at the top**: what is printing or waiting, with a *Cancel* button, updated by itself and without losing the file
+  you have chosen. The Home page shows it too.
+- **Short on phones**: the settings are one line, like *Office printer · 1 copy · Color · A4 · One side*. Tap it to change them.
 
 On the **Scan** page:
 
@@ -75,8 +78,9 @@ Under **Admin → Printers**:
   until you turn it on. It can reuse one sheet up to 12 times. See
   [Keeping inkjet nozzles from clogging](#keeping-inkjet-nozzles-from-clogging).
 - **Self test page** and **Clean print heads** buttons, for printers whose driver supports them.
-- **Printer status that updates by itself**, without reloading the page. A printer that's switched off shows as
-  *waiting* instead of *printing*.
+- **Printer status that updates by itself**, without reloading the page, here and on the Home and Print pages. A printer that's
+  switched off shows as *Offline* (network printers, and USB printers the hub can recognize on the bus).
+- **Add a printer** and **Drivers** are folded away until you need them.
 - **Cancel all**: empties one printer's queue in one click.
 - **Maintenance** and **More** menus, so *Delete* no longer sits next to the everyday buttons.
 
@@ -317,8 +321,8 @@ While something with more than one sheet is printing, the **Print** page shows i
 You don't have to choose the file or the settings again. Many inkjets start with the last page, so for them the rest is, for example,
 pages 4 to 1. The hub knows this from the driver and tells you. It works with copies and for both sides too.
 
-You can also continue later: the hub keeps a stopped job for a day, for the browser that sent it. *Cancel* under *Recent jobs* ends a
-job for good. Stopping only works for files sent from the Print page, and only until the printer has received everything.
+You can also continue later: the hub keeps a stopped job for a day, for the browser that sent it. *Cancel* in the print queue or under *Recent jobs*
+ends a job for good. Stopping only works for files sent from the Print page, and only until the printer has received everything.
 
 **More sheets than the tray holds?** Set *Sheets at a time*. The hub then prints the fronts and backs of the first part, asks
 you to load more paper, and goes on with the next part.
@@ -764,6 +768,8 @@ nozzle care schedules.
   right after printing, or after about 35 minutes at most, and only the browser that sent them can open them. When you turn the
   paper over by hand, the hub keeps the document until the backs are printed, for a day at most (`data/portal/turns/`). The same goes for a
   job you stopped (`data/portal/sent/`), until you print or delete the rest.
+- Everyone can see that something is printing, but not what: other people's jobs are listed as *Document*. Your browser keeps the
+  names of its own last 6 jobs in its session cookie.
 - Don't expose ports 80/631 (or the inbox's FTP ports) to the internet.
 - To shrink the image by ~400 MB, set `INSTALL_OFFICE=false` in `.env` and rebuild.
   Office files then have to be saved as PDF before uploading.
@@ -798,7 +804,7 @@ nozzle care schedules.
 | **Driverless** | Printing or scanning with built-in, standard protocols (IPP Everywhere, AirPrint, eSCL) instead of vendor drivers |
 | **IPP** (Internet Printing Protocol) | The standard network printing protocol. Clients add the hub's printers with `http://<server>:631/printers/<queue>` |
 | **IPP Everywhere** (`everywhere`) | The driver-free flavour of IPP that most printers from the last ~10 years support (anything with AirPrint or Mopria). CUPS asks the printer what it can do and builds its settings from the answer, so nothing is installed. Needs an `ipp`/`ipps` address. See [Do you need a driver?](#do-you-need-a-driver-usually-not-the-everywhere-driver) |
-| **Job** | One print request. It shows in the queue as pending, printing, completed, canceled or aborted |
+| **Job** | One print request. It shows as waiting, printing, done, canceled or failed |
 | **PPD** (PostScript Printer Description) | A small file describing a printer's options (trays, duplex, paper sizes). Many Linux drivers come as PPDs |
 | **Queue** | A printer as CUPS knows it, with a name like `home_printer`. One physical printer can have several queues with different settings |
 | **Toner / marker levels** | Supply levels the printer reports (shown as colored bars). *Low* is the printer's own warning threshold |

@@ -352,16 +352,58 @@ def input_trays(uri):
     return trays
 
 
+USB_DEVICES = Path("/sys/bus/usb/devices")
+
+
+def usb_connected(uri):
+    """Whether the printer behind a usb:// address is plugged in and switched on. None if that isn't certain:
+    some printers call themselves something else on the bus than in their address."""
+    parts = urllib.parse.urlsplit(uri)
+    serial = urllib.parse.parse_qs(parts.query).get("serial", [""])[0]
+    model = urllib.parse.unquote(parts.path).strip("/").lower()
+    try:
+        devices = list(USB_DEVICES.iterdir())
+    except OSError:
+        return None
+
+    def read(path):
+        try:
+            return path.read_text(errors="replace").strip()
+        except OSError:
+            return ""
+    for d in devices:
+        if (serial and read(d / "serial") == serial) or (model and model in read(d / "product").lower()):
+            return True
+    # Class 7 is a printer. If there's one that wasn't recognized, it could be this one.
+    return None if not devices or any(read(d / "bInterfaceClass") == "07" for d in devices) else False
+
+
+_reach_cache = {}
+
+
+def printer_reachable(uri):
+    """True or False if the hub can tell whether the printer is there, otherwise None."""
+    if uri.startswith("usb://"):
+        return usb_connected(uri)
+    host, port = device_host_port(uri)
+    if not host:
+        return None
+    hit = _reach_cache.get(uri)
+    if not hit or time.time() - hit[0] > 10:
+        hit = _reach_cache[uri] = (time.time(), _port_open(host.strip("[]"), port, timeout=1.0))
+    return hit[1]
+
+
 def printer_status(c, name, uri):
     """Live toner levels/alerts from the device itself, falling back to CUPS's cache."""
-    cached = _status_cache.get((name, uri))
+    reachable = printer_reachable(uri)
+    cached = _status_cache.get((name, uri, reachable))
     if cached and time.time() - cached[0] < 60:
         return cached[1]
 
     host, port = device_host_port(uri)
-    attrs, live, reachable = None, False, None
+    attrs, live = None, False
     if host:
-        reachable = _port_open(host.strip("[]"), port, timeout=1.0)
         if reachable and uri.startswith("ipp://"):
             try:
                 attrs = cups.Connection(host=host.strip("[]"), port=port).getPrinterAttributes(
@@ -390,9 +432,6 @@ def printer_status(c, name, uri):
             alerts.remove(paper)
         elif main and any(not t["problem"] for t in trays):
             paper["text"] = f"{main['label']} empty"
-    if reachable is False:
-        alerts.insert(0, {"text": f"Not responding at {host}", "sev": "error"})
-
     # Printers reached via localhost (e.g. USB through ipp-usb) only serve their
     # web page to the hub itself, so a link would just point back at the hub.
     local = (host or "").strip("[]") in ("localhost", "127.0.0.1", "::1")
@@ -408,8 +447,8 @@ def printer_status(c, name, uri):
     # "everywhere" driver may only say "Printer - IPP Everywhere".
     device_model = attrs.get("printer-make-and-model") if live else None
     status = {"supplies": parse_supplies(attrs), "alerts": alerts, "web": web, "live": live,
-              "device_model": device_model, "trays": trays}
-    _status_cache[(name, uri)] = (time.time(), status)
+              "device_model": device_model, "trays": trays, "reachable": reachable, "host": host}
+    _status_cache[(name, uri, reachable)] = (time.time(), status)
     return status
 
 
@@ -838,15 +877,25 @@ def list_printers(details=True, include_disabled=True):
         waiting = a.get("printer-state") == 4 and WAITING_RE.search(message)
         if disabled and not include_disabled:
             continue
-        status = printer_status(c, name, a.get("device-uri", "")) if details and not disabled else {}
+        uri = a.get("device-uri", "")
+        status = printer_status(c, name, uri) if details and not disabled else {}
+        state = "waiting" if waiting else PRINTER_STATES.get(a.get("printer-state"), "?")
+        # Some network printers take one connection at a time, so they don't answer while they print.
+        here = status.get("reachable")
+        gone = here is False or (here is None and any(x["text"] == REASON_TEXT["offline"] for x in status.get("alerts", [])))
+        if gone and (state in ("idle", "waiting") or (state == "printing" and uri.startswith("usb://"))):
+            state = "offline"
+            status = {**status, "alerts": []}        # from when it was still on
+        info, location = a.get("printer-info") or name, a.get("printer-location", "")
         out.append({
             **status,
             "name": name,
-            "info": a.get("printer-info") or name,
-            "location": a.get("printer-location", ""),
+            "info": info,
+            "location": location,
+            "label": info + (f" ({location})" if location else "") + {"stopped": " [paused]", "offline": " [offline]"}.get(state, ""),
             "model": a.get("printer-make-and-model", ""),
-            "uri": a.get("device-uri", ""),
-            "state": "waiting" if waiting else PRINTER_STATES.get(a.get("printer-state"), "?"),
+            "uri": uri,
+            "state": state,
             "message": message,
             "accepting": not disabled,
             "disabled": disabled,
@@ -886,7 +935,7 @@ def queue_for_device(dev, printers):
 
 def list_jobs(limit=15):
     attrs = ["job-id", "job-name", "job-originating-user-name", "job-printer-uri",
-             "job-state", "time-at-creation", "job-state-reasons"]
+             "job-state", "time-at-creation", "time-at-completed", "job-state-reasons"]
     c = conn()
     jobs = {}
     for which in ("not-completed", "completed"):
@@ -894,19 +943,40 @@ def list_jobs(limit=15):
             jobs.update(c.getJobs(which_jobs=which, requested_attributes=attrs))
         except cups.IPPError:
             pass
-    out = []
+    out, own = [], {job: (at, name) for job, at, name in session.get("jobs", [])}
     for jid, a in jobs.items():
+        at, name = own.get(jid, (0, ""))
+        # The print system soon forgets when a finished job was sent, but knows when it ended.
+        created, ended = a.get("time-at-creation") or 0, a.get("time-at-completed") or 0
+        if (abs(at - created) if created else at - ended) > 120:         # job numbers start at 1 again after a reinstall
+            name = ""
+        user = a.get("job-originating-user-name", "")
         out.append({
             "id": jid,
-            "name": a.get("job-name", ""),
-            "user": a.get("job-originating-user-name", ""),
+            "name": a.get("job-name") or name or ("Test page" if user == "test-page" else ""),
+            "user": user,
             "printer": a.get("job-printer-uri", "").rsplit("/", 1)[-1],
             "state": JOB_STATES.get(a.get("job-state"), "?"),
             "active": a.get("job-state", 9) < 7,
-            "when": time.strftime("%b %d %H:%M", time.localtime(a.get("time-at-creation", 0))),
+            "when": time.strftime("%b %d %H:%M", time.localtime(created or ended)),
+            "ended": ended,
         })
     out.sort(key=lambda j: j["id"], reverse=True)
     return out[:limit]
+
+
+def print_queue(jobs, printers, hide=()):
+    """What is printing or waiting now, the oldest first, plus what finished in the last minute."""
+    by_name, found = {p["name"]: p for p in printers}, []
+    for j in sorted(jobs, key=lambda j: j["id"]):
+        if j["id"] in hide or not (j["active"] or time.time() - j["ended"] < 60):
+            continue
+        p = by_name.get(j["printer"], {})
+        state = j["state"]
+        if state in ("pending", "printing") and p.get("state") in ("offline", "waiting", "stopped"):
+            state = "blocked"                        # "printing" would be wrong: nothing comes out
+        found.append({**j, "state": state, "on": p.get("info", j["printer"]), "printer_state": p.get("state")})
+    return found
 
 
 def convert_to_pdf(src: Path, workdir: Path) -> Path:
@@ -1058,6 +1128,38 @@ def favicon():
     return redirect(url_for("static", filename="icon.svg"), code=301)
 
 
+def script_time(name):
+    return int(os.path.getmtime(os.path.join(app.static_folder, name)))
+
+
+def queue_now(printers, sent_shown=()):
+    try:
+        return print_queue(list_jobs(60), printers, {s["job"] for s in sent_shown})
+    except (RuntimeError, cups.IPPError):
+        return []
+
+
+@app.get("/live")
+def live():
+    """Polled by the Home and Print pages: the parts of them that change by themselves."""
+    on_print = request.args.get("page") == "print"
+    try:
+        printers = list_printers(include_disabled=False)
+        jobs = list_jobs(60)
+    except (RuntimeError, cups.IPPError):
+        return {"parts": {}}, 503                    # CUPS restarting: the page keeps what it shows
+    queue = print_queue(jobs, printers, {s["job"] for s in cards_shown()} if on_print else ())
+    t = app.jinja_env.get_template("_status.html").make_module({"csrf_token": csrf_token, "url_for": url_for})
+    parts = {"queue": t.print_queue(queue)}
+    if on_print:
+        parts["recent"] = t.recent_jobs(jobs[:15])
+        for p in printers:
+            parts["state:" + p["name"]], parts["ink:" + p["name"]] = t.printer_state(p), t.supplies(p)
+    else:
+        parts["printers"] = t.home_printers(printers)
+    return {"parts": parts, "labels": {p["name"]: p["label"] for p in printers}, "active": any(j["active"] for j in jobs)}
+
+
 @app.get("/")
 def index():
     """Home: big Print / Scan buttons plus a quick status overview."""
@@ -1067,6 +1169,7 @@ def index():
         printers, err = [], f"Cannot reach CUPS: {e}"
     reminders = [p["name"] for p in printers if care.view(care.get(p["name"]))["load_sheet"]]
     return render_template("home.html", printers=printers, error=err, scanners=list_scanners(),
+                           queue=queue_now(printers) if printers else [], live_version=script_time("live.js"),
                            care_reminders=reminders)
 
 
@@ -1089,12 +1192,12 @@ def print_page():
         printers, jobs, err = list_printers(include_disabled=False), list_jobs(), None
     except (RuntimeError, cups.IPPError) as e:
         printers, jobs, err = [], [], f"Cannot reach CUPS: {e}"
+    turned, cards = turn_views(), sent_views()       # sent_views() also forgets the jobs that are done
     return render_template("print.html", printers=printers, jobs=jobs, error=err,
-                           scanners=list_scanners(), turns=turn_views(), sent=sent_views(),
+                           scanners=list_scanners(), turns=turned, sent=cards, queue=queue_now(printers, cards_shown()) if printers else [],
                            accepted=sorted(ACCEPTED), max_files=MAX_FILES, has_office=HAS_OFFICE,
-                           script_version=int(os.path.getmtime(os.path.join(app.static_folder, "print.js"))),
-                           turn_version=int(os.path.getmtime(os.path.join(app.static_folder, "turn.js"))),
-                           stop_version=int(os.path.getmtime(os.path.join(app.static_folder, "stop.js"))))
+                           script_version=script_time("print.js"), turn_version=script_time("turn.js"),
+                           stop_version=script_time("stop.js"), live_version=script_time("live.js"))
 
 
 @app.get("/scan")
@@ -1416,15 +1519,22 @@ def job_owner():
     return re.sub(r"[^A-Za-z0-9 ._@-]", "", request.form.get("user", ""))[:64].strip() or "web"
 
 
+def remember_job(job, name):
+    """The print system doesn't tell what a job is called, so everyone's browser remembers its own."""
+    session["jobs"] = [*session.get("jobs", []), [job, int(time.time()), name[:50]]][-6:]
+
+
 def print_job(printer, path, filename, options, user):
     """Hand a file to the print system. Returns the job's number."""
     try:
         with _cups_user_lock:
             cups.setUser(user)
             try:
-                return conn().printFile(printer, str(path), filename, options)
+                job = conn().printFile(printer, str(path), filename, options)
             finally:
                 cups.setUser("root")
+        remember_job(job, filename)
+        return job
     except cups.IPPError as e:
         raise PrintProblem(f"Printer rejected the job: {e.args[-1] if e.args else e}")
     except CupsDown:
@@ -1722,6 +1832,12 @@ def sent_views():
     return found
 
 
+def cards_shown():
+    """This browser's jobs that have a card of their own on the Print page, so the queue there leaves them out."""
+    owners = turn_owners()
+    return [s for s in sent.mine(owners) if s["stopped"] or len(paper_order(s)) > 1] + [t for t in turns.mine(owners) if t["job"]]
+
+
 def stop_sent(s):
     """Stop a job, and fetch its document first: the print system deletes it when the job ends."""
     c, copy = conn(), None
@@ -1860,6 +1976,14 @@ def print_discard():
     return {"ok": True}
 
 
+def told(message, kind):
+    """The answer to a button on the Home or Print page. live.js (X-Live header) stays on the page, so a chosen file isn't lost."""
+    if request.headers.get("X-Live"):
+        return {"ok": kind == "ok", "message": message}
+    flash(message, kind)
+    return redirect(url_for("index") if urllib.parse.urlsplit(request.referrer or "").path == url_for("index") else url_for("print_page"))
+
+
 @app.post("/printers/<name>/test")
 def print_test_page(name):
     """Anyone on the LAN can print a test page to check a printer works."""
@@ -1877,20 +2001,19 @@ def print_test_page(name):
             finally:
                 cups.setUser("root")
         _status_cache.clear()
-        flash(f"Test page sent to {name} (job {job}). It shows the printer's colors and alignment.", "ok")
+        remember_job(job, "Test page")
+        return told(f"Test page sent to {name} (job {job}). It shows the printer's colors and alignment.", "ok")
     except cups.IPPError as e:
-        flash(f"Couldn't send the test page: {e.args[-1] if e.args else e}", "error")
-    return redirect(url_for("print_page"))
+        return told(f"Couldn't send the test page: {e.args[-1] if e.args else e}", "error")
 
 
 @app.post("/jobs/<int:job_id>/cancel")
 def cancel_job(job_id):
     try:
         conn().cancelJob(job_id)
-        flash(f"Job {job_id} canceled.", "ok")
+        return told(f"Job {job_id} canceled.", "ok")
     except cups.IPPError as e:
-        flash(f"Could not cancel job {job_id}: {e}", "error")
-    return redirect(request.referrer or url_for("print_page"))
+        return told(f"Couldn't cancel job {job_id}: {e.args[-1] if e.args else e}", "error")
 
 
 # ------------------------------------------------------------------ admin ---

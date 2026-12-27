@@ -384,6 +384,7 @@
 
   /* Show everything again after a change. */
   function update() {
+    if (ready) brief();
     if (!parts.length) { button.disabled = false; return; }              // the browser asks for a file then
     if (!ready) {
       button.disabled = true;
@@ -635,6 +636,28 @@
     }
     controls(); blanks(true); update();
   }
+  /* Phones: the settings folded into one line. CSS decides from which width on that applies. */
+  const setLine = $('set-line'), column = form.querySelector('.print-set');
+  const SHOWN = ['color', 'paper', 'sides', 'layout'];
+  function brief() {
+    const said = name => fields[name].selectedOptions[0].textContent, copies = +fields.copies.value || 1;
+    const all = [fields.printer.selectedOptions[0].dataset.name, copies + (copies === 1 ? ' copy' : ' copies'),
+      fields.color.value ? said('color') : !printer ? '' : printer.color && !printer.gray ? 'Color' : 'Black & white'];
+    if (printer) {
+      const start = normal(), changed = n => !fields[n].disabled && !fields[n].closest('[hidden]') && String(fields[n].type === 'checkbox' ? fields[n].checked : fields[n].value) !== String(start[n]);
+      all.push(said('paper'), fields.layout.value !== '1' ? said('layout').split(',')[0] : '',
+        fields.sides.closest('[hidden]') ? '' : fields.sides.value === 'one-sided' ? 'One side' : 'Both sides', fields.pages.value.trim() ? 'Pages ' + fields.pages.value.trim() : '');
+      const others = [...CHOICES, ...TICKS].filter(n => !SHOWN.includes(n) && changed(n)).length;
+      if (others) all.push('+ ' + others + ' more');
+    }
+    $('set-text').textContent = all.filter(Boolean).join(' · ');
+  }
+  function fold(on) {
+    column.classList.toggle('short', on);
+    setLine.setAttribute('aria-expanded', !on); $('set-open').textContent = on ? 'Change' : 'Hide';
+  }
+  setLine.addEventListener('click', () => fold(!column.classList.contains('short')));
+  form.addEventListener('invalid', () => fold(false), true);                      // or the browser can't show which field is wrong
   function controls() {                              // only show what makes sense together
     const layout = fields.layout.value, one = layout === '1', pages = +layout > 0, sheet = layout === 'poster' || layout === 'photos';
     const show = (name, on) => { fields[name].closest('[data-row]').hidden = !on; };
@@ -935,6 +958,7 @@
   });
 
   // ------------------------------------------------------------- start ---
+  setLine.hidden = false; fold(true);
   box.classList.add('on');
   if (finger) { box.querySelector('.can-drop').hidden = true; $('preview-verb').textContent = 'Tap'; }   // phones: nothing to drop
   try { justPrinted = !!sessionStorage.getItem('print-mini'); sessionStorage.removeItem('print-mini'); } catch (e) { /* storage switched off */ }
