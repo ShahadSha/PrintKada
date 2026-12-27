@@ -60,6 +60,9 @@ On the **Print** page:
   file and settings stay filled in.
 - **Print queue at the top**: what is printing or waiting, with a *Cancel* button, updated by itself and without losing the file
   you have chosen. The Home page shows it too.
+- **Print again**: the hub keeps printed files for 7 days, only for you, with the settings you used. Tap one and press *Print*; nothing
+  is uploaded again. Pin the ones you print often. See [Printing a file again](#printing-a-file-again).
+- **Says when the printer is off** before you press *Print*. The job then waits until it's on.
 - **Short on phones**: the settings are one line, like *Office printer · 1 copy · Color · A4 · One side*. Tap it to change them.
 
 On the **Scan** page:
@@ -567,6 +570,18 @@ scans this browser may see under the current Files mode.
 You can still change Source by hand before each scan. Feeder detection uses eSCL, so it works for
 scanners listed in `AIRSCAN_DEVICES` or found automatically on a Linux host.
 
+## Printing a file again
+
+Files you have printed are listed under *Print again* on the Print page. Tap one: it opens with the printer, pages and settings you
+used last time (but one copy), and you can change them before you press *Print*.
+
+- **Who sees them:** only the browser that printed them. If you're signed in, only your account, on every device you sign in on.
+- **How long:** 7 days after you last printed the file. Files you pin stay until you delete them, or until you haven't printed them for a
+  year. At most 40 files per person and 2 GB in total; the oldest go first.
+- **Not this one?** Tick *Don't keep this file on the hub* before you print. *Delete all* and the bin next to a file remove files right away.
+- **For everyone:** under **Admin → Printers → Print again** an admin chooses 1, 7 or 30 days, or switches it off. Switching it off
+  deletes what was kept.
+
 ## Scan with your phone
 
 **Scan → Scan with your phone** turns photos into a clean PDF. You don't need a scanner or an app.
@@ -764,8 +779,10 @@ nozzle care schedules.
   everyone goes through the portal, which enforces private scans.
 - Account passwords are stored hashed in `data/portal/portal.db`.
 - A [backup](#backup-and-restore) holds those hashes and your printers' addresses. Only admins can download or restore one.
-- Files are sent to the hub only when you press *Print*, except the ones it has to convert for the preview. They are deleted
-  right after printing, or after about 35 minutes at most, and only the browser that sent them can open them. When you turn the
+- Files are sent to the hub only when you press *Print*, except the ones it has to convert for the preview. Uploads are deleted
+  right after printing, or after about 35 minutes at most, and only the browser that sent them can open them. A copy of what you
+  printed stays for [printing it again](#printing-a-file-again) (`data/portal/recent/`), for 7 days unless you or an admin choose otherwise.
+  Whoever manages this computer can open those files. When you turn the
   paper over by hand, the hub keeps the document until the backs are printed, for a day at most (`data/portal/turns/`). The same goes for a
   job you stopped (`data/portal/sent/`), until you print or delete the rest.
 - Everyone can see that something is printing, but not what: other people's jobs are listed as *Document*. Your browser keeps the

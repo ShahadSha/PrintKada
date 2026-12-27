@@ -30,6 +30,7 @@ from werkzeug.utils import secure_filename
 import backup
 import care
 import phonescan
+import recent
 import scanproxy
 import scanview
 import sheets
@@ -976,7 +977,9 @@ def print_queue(jobs, printers, hide=()):
         if state in ("pending", "printing") and p.get("state") in ("offline", "waiting", "stopped"):
             state = "blocked"                        # "printing" would be wrong: nothing comes out
         found.append({**j, "state": state, "on": p.get("info", j["printer"]), "printer_state": p.get("state")})
-    return found
+    # Kept short, so it doesn't push the page down. All of them are under Recent jobs.
+    active = [j for j in found if j["active"]]
+    return [j for j in found if not j["active"]][-2:] + active[:4] + ([{"more": len(active) - 4}] if len(active) > 4 else [])
 
 
 def convert_to_pdf(src: Path, workdir: Path) -> Path:
@@ -1113,7 +1116,7 @@ def _warm_ppds():
 
 threading.Thread(target=_warm_ppds, daemon=True).start()
 care.start(conn)
-uploads.start(turns.sweep, sent.sweep)
+uploads.start(turns.sweep, sent.sweep, recent.sweep)
 
 
 # ----------------------------------------------------------------- public ---
@@ -1157,7 +1160,8 @@ def live():
             parts["state:" + p["name"]], parts["ink:" + p["name"]] = t.printer_state(p), t.supplies(p)
     else:
         parts["printers"] = t.home_printers(printers)
-    return {"parts": parts, "labels": {p["name"]: p["label"] for p in printers}, "active": any(j["active"] for j in jobs)}
+    return {"parts": parts, "labels": {p["name"]: p["label"] for p in printers}, "states": {p["name"]: p["state"] for p in printers},
+            "active": any(j["active"] for j in jobs)}
 
 
 @app.get("/")
@@ -1194,7 +1198,7 @@ def print_page():
         printers, jobs, err = [], [], f"Cannot reach CUPS: {e}"
     turned, cards = turn_views(), sent_views()       # sent_views() also forgets the jobs that are done
     return render_template("print.html", printers=printers, jobs=jobs, error=err,
-                           scanners=list_scanners(), turns=turned, sent=cards, queue=queue_now(printers, cards_shown()) if printers else [],
+                           scanners=list_scanners(), turns=turned, sent=cards, recent=recent_views(), keep_days=recent.keep_days(), queue=queue_now(printers, cards_shown()) if printers else [],
                            accepted=sorted(ACCEPTED), max_files=MAX_FILES, has_office=HAS_OFFICE,
                            script_version=script_time("print.js"), turn_version=script_time("turn.js"),
                            stop_version=script_time("stop.js"), live_version=script_time("live.js"))
@@ -1431,6 +1435,8 @@ def save_upload(f, filename, folder):
     path = folder / filename
     f.save(path)
     path.chmod(0o644)                        # the folder itself is private
+    with path.open("rb") as saved:           # the same Word file makes a different PDF every time
+        (folder / "digest").write_text(hashlib.file_digest(saved, "sha256").hexdigest())
     if path.suffix.lower() not in OFFICE:
         return path
     try:
@@ -1568,9 +1574,16 @@ def receive_uploads():
     if len(order) > MAX_FILES:
         raise PrintProblem(f"That's more than {MAX_FILES} files. Print them in smaller groups.")
     names = [uploaded_name(f) for f in files]
-    found = [x and uploads.find(x, upload_owner()) for x in order]
-    if any(x and not kept for x, kept in zip(order, found)):
+    found = [x and not x.startswith("recent:") and uploads.find(x, upload_owner()) for x in order]
+    if any(x and not kept and not x.startswith("recent:") for x, kept in zip(order, found)):
         return None
+    try:
+        for i, x in enumerate(order):
+            if x and x.startswith("recent:"):
+                found[i] = printed_before(x.split(":", 1)[1])
+    except BaseException:
+        drop_uploads([d for d in found if d])
+        raise
     new = iter(zip(files, names))
     for i, kept in enumerate(found):
         if kept:
@@ -1585,6 +1598,52 @@ def receive_uploads():
             drop_uploads(found)
             raise
     return found
+
+
+def recent_owner(new=False):
+    """Who sees a file under "Print again": the account that is signed in, or else this browser."""
+    if session.get("user") or new or request.cookies.get(scanproxy.BROWSER_COOKIE):
+        return scanproxy.owner_key()
+    return None
+
+
+def printed_before(name):
+    """A file from "Print again", as if it had just been uploaded."""
+    r = recent.find(name, recent_owner())
+    if not r:
+        raise PrintProblem("That file isn't on the hub any more. Choose it from your device again.")
+    upload, folder = uploads.new_folder()
+    try:
+        path = folder / r["file"]
+        shutil.copyfile(recent.path(r), path)
+        path.chmod(0o644)
+    except OSError:
+        uploads.drop(folder)
+        raise PrintProblem("That file isn't on the hub any more. Choose it from your device again.")
+    return {"id": upload, "folder": folder, "path": path, "filename": r["filename"], "new": True, "recent": r["id"]}
+
+
+def keep_recent(docs, printer):
+    """Keep the printed files for "Print again". Printing has worked already, so this never fails it."""
+    try:
+        wanted = json.loads(request.form.get("again") or "{}")
+        values = {k: v for k, v in wanted["values"].items() if re.fullmatch(r"[a-z_]{1,20}", k)
+                  and (isinstance(v, bool) or isinstance(v, str) and len(v) <= 80)} if len(request.form.get("again", "")) < 4000 else {}
+        pages = str(wanted.get("pages", ""))[:200] if len(docs) == 1 else ""
+    except (ValueError, KeyError, TypeError, AttributeError):
+        values, pages = {}, ""
+    again = {"printer": printer, "values": values, "pages": pages if PAGES_RE.match(pages) else ""}
+    for d in docs:
+        try:
+            digest = d["folder"] / "digest"
+            recent.keep(recent_owner(new=True), d["path"], d["filename"], digest.read_text() if digest.exists() else d["id"], again, d.get("recent"))
+        except OSError as e:
+            print(f"[portal] couldn't keep a file for \"Print again\": {e}", flush=True)
+
+
+def recent_views():
+    return [{"id": r["id"], "name": r["filename"], "size": r["size"], "at": r["at"], "pinned": r["pinned"], "pdf": r["file"].endswith(".pdf"),
+             "again": r["again"]} for r in recent.mine(recent_owner())]
 
 
 def drop_uploads(docs, only_new=True):
@@ -1627,6 +1686,8 @@ def print_file():
                 done = send_to_printer(printer, d["path"], d["filename"], options)
             if len(docs) > 1:
                 done = f"Sent {len(docs)} files to {printer}."
+        if request.headers.get("X-Upload") and not request.form.get("nokeep"):       # without the script there's no list either
+            keep_recent(docs, printer)
         drop_uploads([*docs, kept], only_new=False)
         if done:
             flash(done, "ok")
@@ -1967,6 +2028,52 @@ def print_open_pdf(upload):
     return response
 
 
+@app.get("/print/recent")
+def print_recent():
+    return {"recent": recent_views()}
+
+
+@app.get("/print/recent/<name>/file")
+def print_recent_file(name):
+    r = recent.find(name, recent_owner())
+    if not r or not recent.path(r).is_file():
+        abort(404)
+    response = send_file(recent.path(r), mimetype=recent.KINDS[recent.path(r).suffix], conditional=True)
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@app.post("/print/recent/<name>/<action>")
+def print_recent_action(name, action):
+    owner, error = recent_owner(), None
+    if action in ("pin", "unpin"):
+        if not recent.pin(name, owner, action == "pin"):
+            error = "There's no room for more pinned files. Unpin or delete another one first."
+    elif action == "drop" and name == "all":
+        if owner:
+            recent.drop_owner(owner)
+    elif action == "drop":
+        if recent.find(name, owner):
+            recent.drop(name)
+    else:
+        abort(404)
+    return {"ok": not error, "error": error, "recent": recent_views()}
+
+
+@app.post("/admin/recent")
+@require_admin
+def admin_recent():
+    days = request.form.get("days", "")
+    if days not in map(str, recent.CHOICES):
+        abort(400)
+    store.save_setting("keep_days", days)
+    recent.sweep()
+    flash("Printed files aren't kept any more. The ones the hub had are deleted." if days == "0"
+          else f"Printed files are now kept for {days} day{'s' if days != '1' else ''}.", "ok")
+    return redirect(url_for("admin") + "#print-again")
+
+
 @app.post("/print/discard")
 def print_discard():
     for upload in request.form.getlist("upload")[:MAX_FILES + 1]:
@@ -2124,6 +2231,7 @@ def admin():
         prefill_name=queue_name_from(request.args.get("info", "")),
         prefill_driverless=driverless_uri(request.args.get("uri", "")),
         driver_choices=suggest_drivers(request.args.get("info", "")) if request.args.get("uri") else [],
+        keep_days=recent.keep_days(), kept_files=recent.usage(),
         avahi_missing=not avahi_running(), replaced=backup.last_replaced(),
         log_tail=log_tail, weak_password=ADMIN_PASSWORD in ("changeme", "admin", "password"),
         apt_list=(DRIVERS_DIR / "apt-packages.txt").read_text() if (DRIVERS_DIR / "apt-packages.txt").exists() else "",
@@ -2489,6 +2597,7 @@ def admin_user_action(username, action):
             flash(f"Password for {username} changed.", "ok")
     elif action == "delete":
         names = store.delete_user(username)
+        recent.drop_owner("u:" + username)
         if request.form.get("files") == "delete":
             scanproxy.delete_owned(names)
             flash(f"Deleted {username} and their {len(names)} scan(s).", "ok")

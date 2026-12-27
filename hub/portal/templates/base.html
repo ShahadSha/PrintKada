@@ -160,12 +160,21 @@
     #set-all :is(input, select, button, summary), .set-line { scroll-margin-bottom:150px; }      /* not behind the Print button when moving there with the keyboard */
     .print-set .pair { display:grid; grid-template-columns:5.5rem minmax(0,1fr); gap:0 12px; }
     .set-line { display:none; }
+    .print-go { margin-top:18px; } .print-go .primary-action { margin-top:0; } .print-go .flash { margin:0 0 8px; font-size:14px; } .keep-line { margin-top:16px; }
+    .recent { margin-top:16px; } .recent ul { list-style:none; margin:6px 0 8px; padding:0; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+    .recent li { display:flex; align-items:center; gap:2px; padding-right:8px; } .recent li + li { border-top:1px solid var(--line); } .recent p { margin:8px 0 0; }
+    .recent li button { background:none; border:0; border-radius:8px; color:var(--muted); transform:none !important; }
+    .recent .recent-use { flex:1; min-width:0; display:flex; align-items:center; gap:14px; padding:10px 16px; border-radius:0; color:var(--text); font-weight:400; text-align:left; }
+    .recent-use:hover, .recent-use:focus-visible { background:var(--bg); } .recent li button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+    .recent-name { min-width:0; } .recent-name strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .recent-name .small { display:block; }
+    .recent-pin, .recent-drop { flex:none; display:grid; place-items:center; width:44px; height:44px; padding:0; } .recent li svg { width:21px; height:21px; fill:none; }
+    .recent-pin:hover, .recent-drop:hover { background:var(--bg); } .recent .recent-pin[aria-pressed=true] { color:var(--accent); } .recent-pin[aria-pressed=true] svg { fill:currentColor; }
     .more { margin-top:14px; } .more summary { cursor:pointer; font-weight:600; font-size:14px; color:var(--accent); }
     .more .checks { flex-direction:column; gap:8px; }
     @media (min-width:800px) {
       .print-fields { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:0 28px; align-items:start; }
-      .print-set .primary-action { position:sticky; z-index:2; bottom:16px; box-shadow:0 0 0 8px var(--card); }   /* in reach with More options open */
-      .filebox.on:not(.has) .filebox-empty { min-height:330px; justify-content:center; }
+      .print-go { position:sticky; z-index:2; bottom:16px; background:var(--card); border-radius:6px; box-shadow:0 0 0 8px var(--card); }   /* in reach with More options open */
+      .filebox.on:not(.has) .filebox-empty { min-height:330px; justify-content:center; } .filebox.on:has(+ .recent:not([hidden])) .filebox-empty { min-height:190px; }
     }
     .preview { margin-top:14px; padding:12px 16px; border:1px solid var(--line); border-radius:10px; background:var(--bg); }
     .preview .seg { flex:none; background:var(--card); }
@@ -198,7 +207,7 @@
                   background:var(--bg); color:var(--text); text-align:left; font-weight:400; }
       .set-line > span:first-child { flex:1; min-width:0; } .set-line .muted { display:block; overflow-wrap:anywhere; } #set-open { flex:none; color:var(--accent); font-weight:600; }
       .print-set.short #set-all { display:none; }
-      .print-fields:has(.filebox.has) .primary-action { position:sticky; z-index:2; bottom:calc(10px + env(safe-area-inset-bottom)); box-shadow:0 0 0 4px var(--card), 0 4px 16px rgba(0,0,0,.3); }
+      .print-fields:has(.filebox.has) .print-go { position:sticky; z-index:2; bottom:calc(10px + env(safe-area-inset-bottom)); background:var(--card); border-radius:16px; box-shadow:0 0 0 4px var(--card), 0 4px 16px rgba(0,0,0,.3); }
       .print-fields:has(.filebox.has) .primary-action:disabled { opacity:1; background:var(--muted); border-color:var(--muted); }
     }
     html:has(.sheet-view[open]) { overscroll-behavior-x:none; }   /* swiping through pages must not also go back in the browser */
@@ -332,7 +341,7 @@
       button, .btn { border-radius:12px; } button.sm { border-radius:10px; } .seg { border-radius:11px; } .seg button { border-radius:0; }
       .primary-action { min-height:52px; border-radius:16px; font-size:17px; }
       .preset button { min-height:48px; border-radius:12px; }
-      .print-fields:has(.filebox.has) .primary-action { bottom:calc(10px + var(--bar)); }
+      .print-fields:has(.filebox.has) .print-go { bottom:calc(10px + var(--bar)); }
       .checks label { min-height:44px; } .filebox.on, .preview, .upload { border-radius:14px; }
       /* Home */
       .tiles { grid-template-columns:1fr 1fr; gap:12px; margin:0 0 12px; }
@@ -357,7 +366,7 @@
       .scan-bar { flex-wrap:wrap; gap:6px 12px; padding:6px 12px; }
       /* Admin */
       .tabs { position:sticky; z-index:15; top:calc(52px + env(safe-area-inset-top)); margin:-12px -12px 12px; padding:0 8px; background:var(--card); }
-      .tabs a { padding:12px 4px; margin-bottom:0; } #printers, #scanners, #accounts, #backup, #add-printer, #drivers { scroll-margin-top:calc(112px + env(safe-area-inset-top)) !important; }
+      .tabs a { padding:12px 4px; margin-bottom:0; } #printers, #scanners, #accounts, #backup, #add-printer, #drivers, #print-again { scroll-margin-top:calc(112px + env(safe-area-inset-top)) !important; }
       details.menu > summary { display:inline-flex; align-items:center; gap:5px; min-height:44px; padding:0 14px; border-radius:10px; }
       details.menu > div { left:0 !important; right:0; top:auto !important; bottom:0; z-index:40; padding:14px 12px calc(14px + env(safe-area-inset-bottom)); border:0;
                            border-radius:20px 20px 0 0; box-shadow:0 0 0 100vmax rgba(0,0,0,.45); animation:slide-up .18s ease-out; }

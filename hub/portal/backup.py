@@ -21,6 +21,7 @@ import zlib
 from pathlib import Path
 
 import care
+import recent
 import scanproxy
 import store
 
@@ -65,6 +66,7 @@ def settings():
         portal = {table: [dict(r) for r in c.execute(f"SELECT * FROM {table}")] for table in ("users", "files", "care")}
     shown = scanproxy.shown_keys()
     portal["scanners"] = None if shown is None else sorted(shown)
+    portal["keep_days"] = recent.keep_days()
     found["portal.json"] = json.dumps(portal, indent=1).encode()
     return {k: v for k, v in found.items() if v is not None and ALLOWED.fullmatch(k)}
 
@@ -146,6 +148,8 @@ def open_backup(file):
         rows(portal, "users", username=text(USERNAME.pattern), pw_hash=text(r"(scrypt|pbkdf2):[^\s]{20,400}"), created=number(0, 1e11))
         rows(portal, "files", name=text(r"[^/\x00]{1,255}"), owner=text(r"[bu]:[^\x00]{1,100}"), created=number(0, 1e11))
         rows(portal, "care", printer=text(r"[A-Za-z0-9_-]{1,127}"), next_part=number(1, 64), **{k: number(*v) for k, v in CARE_SETTINGS.items()})
+        if portal.get("keep_days", 0) not in recent.CHOICES:         # backups from before this setting don't have it
+            raise ValueError("keep_days")
         shown = portal.get("scanners")
         if shown is not None and not (isinstance(shown, list) and all(isinstance(k, str) and len(k) < 500 for k in shown)):
             raise ValueError("scanners")
@@ -329,6 +333,8 @@ def restore(file, connect, run_hub_driver, save_shown_scanners):
             said.append(f"{on} nozzle care schedule{'s' if on != 1 else ''}")
         if portal.get("scanners") is not None:
             save_shown_scanners(set(portal["scanners"]))
+        if "keep_days" in portal:
+            store.save_setting("keep_days", portal["keep_days"])
         if drivers:
             said.append(f"{drivers} driver{'s' if drivers != 1 else ''}")
         if not installed:

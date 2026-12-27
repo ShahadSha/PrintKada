@@ -24,7 +24,11 @@
       const now = await r.json();
       for (const place of places) if (now.parts[place.dataset.part] !== undefined) put(place, now.parts[place.dataset.part]);
       const printers = document.getElementById('printer');
-      if (printers) for (const o of printers.options) if (now.labels[o.value] && o.textContent !== now.labels[o.value]) o.textContent = now.labels[o.value];
+      if (printers) for (const o of printers.options) if (now.labels[o.value]) {
+        if (o.textContent !== now.labels[o.value]) o.textContent = now.labels[o.value];
+        o.dataset.state = now.states[o.value];
+      }
+      document.dispatchEvent(new Event('printers'));               // print.js says so when the chosen one is off
       active = now.active; failed = 0;
     } catch (e) { failed++; }                        // no connection: keep what is shown, and try again
     looking = false;

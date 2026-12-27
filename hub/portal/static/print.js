@@ -598,6 +598,7 @@
   $('settings-again').addEventListener('click', loadPrinter);
   async function loadPrinter() {
     const name = fields.printer.value;
+    reachable();
     ready = false; button.disabled = true;
     lost.hidden = true;
     let answer = null;
@@ -652,6 +653,14 @@
     }
     $('set-text').textContent = all.filter(Boolean).join(' · ');
   }
+  function reachable() {                             // a printer that is off keeps the job waiting; better to know before pressing Print
+    const o = fields.printer.selectedOptions[0], state = o && o.dataset.state, says = $('printer-note');
+    const text = state === 'offline' || state === 'waiting' ? o.dataset.name + ' is offline. Your job will wait until it’s on.'
+      : state === 'stopped' ? o.dataset.name + ' is paused. Your job will wait until an administrator resumes it.' : '';
+    if (says.textContent !== text) says.textContent = text;
+    says.hidden = !text;
+  }
+  document.addEventListener('printers', reachable);
   function fold(on) {
     column.classList.toggle('short', on);
     setLine.setAttribute('aria-expanded', !on); $('set-open').textContent = on ? 'Change' : 'Hide';
@@ -698,7 +707,7 @@
 
   // ---------------------------------------------------------- the file ---
   function discard(ids) {                            // the hub can delete these now
-    ids = ids.filter(Boolean);
+    ids = ids.filter(id => id && !id.startsWith('recent:'));
     if (!ids.length) return;
     const data = new FormData();
     data.append('csrf', fields.csrf.value); ids.forEach(id => data.append('upload', id));
@@ -737,6 +746,7 @@
       get('.file-remove').addEventListener('click', () => { arrange(() => { parts.splice(i, 1); }); discard([p.kept]); if (p.doc) p.doc.close(); fail(''); readFiles(); input.focus(); });
       rows.append(row);
     });
+    showRecent();
     empty.hidden = !!parts.length; more.hidden = !parts.length || parts.length >= cfg.maxFiles;
     input.required = !parts.length;
     box.classList.toggle('has', !!parts.length); box.classList.toggle('bad', parts.some(p => p.bad));
@@ -814,10 +824,11 @@
       }
       let found = null, canceled = false;
       try {
-        found = await (kind === '.pdf' ? openPdf(p.file) : PICTURES.includes(kind) ? openPicture(p.file) : convert(p).then(openPdf));
+        found = await (p.recent ? openRecent(p.recent) : kind === '.pdf' ? openPdf(p.file) : PICTURES.includes(kind) ? openPicture(p.file) : convert(p).then(openPdf));
       } catch (e) {
         console.warn('No preview', e);
         if (e.canceled) canceled = true;
+        else if (p.recent && !e.told) p.bad = 'This file isn’t on the hub any more. Choose it from your device again.';
         else if (e.told || e.name === 'PasswordException') p.bad = e.told || 'This PDF is locked with a password, so the hub can’t print it. Save a copy without the password first.';
         else { p.plain = true; if (!e.shown) fail('This file can’t be shown here. You can still print it.'); }    // with what the print system can do itself
         if (p.bad) fail(p.bad);
@@ -835,6 +846,80 @@
     }
     reading = false;
   }
+  // ------------------------------------------------------- print again ---
+  /* Files printed before. They are on the hub already, so nothing is uploaded: "recent:<id>" stands for one. */
+  let recents = cfg.recent, allRecents = false;
+  const recentBox = $('recent'), FEW = 3;
+  const recentFile = r => cfg.recentUrl + '/' + r.id + '/file';
+  async function openRecent(r) {
+    if (r.pdf) return openPdf(recentFile(r));
+    const answer = await fetch(recentFile(r));
+    if (!answer.ok) throw new Error(answer.status);
+    return openPicture(await answer.blob());
+  }
+  function when(at) {
+    const d = new Date(at * 1000), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
+    const time = d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+    return days < 1 ? 'Today ' + time : days === 1 ? 'Yesterday ' + time : d.toLocaleDateString([], {day: 'numeric', month: 'short'});
+  }
+  function showRecent() {
+    recentBox.hidden = !recents.length || !!parts.length;
+    const sorted = [...recents.filter(r => r.pinned), ...recents.filter(r => !r.pinned)];
+    const few = Math.max(FEW, Math.min(6, recents.filter(r => r.pinned).length + 1)), shown = allRecents ? sorted : sorted.slice(0, few);
+    $('recent-list').replaceChildren(...shown.map(r => {
+      const row = $('recent-row').content.firstElementChild.cloneNode(true), get = name => row.querySelector(name), pin = get('.recent-pin');
+      get('strong').textContent = get('strong').title = r.name;
+      get('.filebox-type').textContent = (ext(r.name).slice(1) || '?').slice(0, 4).toUpperCase();
+      get('.recent-name .small').textContent = when(r.at) + ' · ' + mb(r.size) + (r.again.pages ? ' · pages ' + r.again.pages : '');
+      get('.recent-use').setAttribute('aria-label', 'Print again: ' + r.name);
+      get('.recent-use').addEventListener('click', () => again(r));
+      pin.setAttribute('aria-pressed', r.pinned); pin.setAttribute('aria-label', 'Pin ' + r.name);
+      if (r.pinned) pin.title = 'Unpin';
+      pin.addEventListener('click', () => change(r.id, r.pinned ? 'unpin' : 'pin', '.recent-pin'));
+      get('.recent-drop').setAttribute('aria-label', 'Delete ' + r.name);
+      get('.recent-drop').addEventListener('click', () => { if (confirm('Delete “' + r.name + '” from the hub?')) change(r.id, 'drop'); });
+      row.dataset.id = r.id;
+      return row;
+    }));
+    $('recent-more').hidden = sorted.length <= few;
+    $('recent-more').textContent = allRecents ? 'Show less' : 'Show all ' + sorted.length;
+  }
+  async function change(id, action, focus) {
+    const data = new FormData();
+    data.append('csrf', fields.csrf.value);
+    let r = null;
+    try { const a = await fetch(cfg.recentUrl + '/' + id + '/' + action, {method: 'POST', body: data}); r = await a.json(); } catch (e) { /* no connection, or an error page */ }
+    if (!r) return fail('The hub can’t be reached, or this page was open too long. Reload it and try again.');
+    fail(r.error || '');
+    recents = r.recent; showRecent();
+    const row = focus && recentBox.querySelector('[data-id="' + id + '"] ' + focus);
+    if (row) row.focus({preventScroll: true});
+  }
+  /* Load a file the way it was printed last time, so only Print is left to press. */
+  async function again(r) {
+    if (parts.length || busy()) return;
+    const file = {name: r.name, size: r.size}, p = {file, recent: r, kept: 'recent:' + r.id, picked: new Set(), bad: ''};
+    fail('');
+    arrange(() => parts.push(p));
+    if ([...fields.printer.options].some(o => o.value === r.again.printer) && fields.printer.value !== r.again.printer) {
+      fields.printer.value = r.again.printer;
+      await loadPrinter();
+    }
+    for (let i = 0; !ready && lost.hidden && i < 100; i++) await new Promise(next => setTimeout(next, 100));
+    if (!parts.includes(p)) return;                  // removed again meanwhile
+    if (ready && printer && fields.printer.value === r.again.printer) {
+      apply(r.again.values); presets(''); touched = true; controls();
+      fields.pages.value = r.again.pages;
+    }
+    await readFiles();
+    button.focus({preventScroll: true});
+  }
+  $('recent-more').addEventListener('click', () => { allRecents = !allRecents; showRecent(); });
+  $('recent-clear').addEventListener('click', () => { if (confirm('Delete all ' + recents.length + ' files from the hub, pinned ones too?')) change('all', 'drop'); });
+  addEventListener('pageshow', e => {                // back from another page: the list may be old
+    if (e.persisted) fetch(cfg.recentUrl, {cache: 'no-store'}).then(a => a.json()).then(r => { recents = r.recent; showRecent(); }).catch(() => {});
+  });
+
   function convert(p) {                              // the hub makes a PDF of files the browser can't show
     return new Promise((done, failed) => send(cfg.open, {work: 'Converting “' + p.file.name + '” for the preview…',
       cancel: () => failed({canceled: true}), failed: () => failed({shown: true})}, {}, (r, stop) => { stop(''); done(r.pdf); }, p));
@@ -877,6 +962,7 @@
     else data.append('parts', JSON.stringify(list.map(p => (!only && p.kept) || null)));
     fresh.forEach(p => data.append('file', p.file));
     for (const name in extra) data.set(name, extra[name]);
+    if (!only) data.set('again', JSON.stringify({pages: fields.pages.value.replace(/ /g, ''), values: printer ? current() : {}}));
     fail('');
     function progress(sent) {
       const p = Math.min(100, Math.floor(sent / f.size * 100)) || 0, secs = (Date.now() - started) / 1000;
@@ -907,7 +993,7 @@
     xhr.onload = () => {
       let r = null;
       try { r = JSON.parse(xhr.responseText); } catch (e) { /* an error page */ }
-      if (r && r.expired) { kept = null; parts.forEach(p => { p.kept = null; }); send(url, words, extra, done, only); return; }                 // kept too long ago: upload it again
+      if (r && r.expired) { kept = null; parts.forEach(p => { p.kept = p.recent ? p.kept : null; }); send(url, words, extra, done, only); return; }                 // kept too long ago: upload it again
       if (r && r.upload !== undefined) { if (only) only.kept = r.upload || null; else kept = r.upload || null; }
       if (r && r.ok) { done(r, stop); return; }
       if (words.failed) words.failed();
@@ -954,11 +1040,12 @@
   }
   window.addEventListener('pagehide', () => {
     if (!panel.hidden) return;                       // the hub may still be printing from them; it cleans up by itself later
-    discard([...new Set([kept, ...parts.map(p => p.kept)])]); kept = null; parts.forEach(p => { p.kept = null; });
+    discard([...new Set([kept, ...parts.map(p => p.kept)])]); kept = null; parts.forEach(p => { p.kept = p.recent ? p.kept : null; });
   });
 
   // ------------------------------------------------------------- start ---
-  setLine.hidden = false; fold(true);
+  setLine.hidden = false; fold(true); showRecent();
+  if ($('keep-line')) $('keep-line').hidden = false;
   box.classList.add('on');
   if (finger) { box.querySelector('.can-drop').hidden = true; $('preview-verb').textContent = 'Tap'; }   // phones: nothing to drop
   try { justPrinted = !!sessionStorage.getItem('print-mini'); sessionStorage.removeItem('print-mini'); } catch (e) { /* storage switched off */ }

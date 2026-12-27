@@ -518,6 +518,21 @@
   <details class="fold" style="margin-top:8px"><summary>Install log</summary>
     <div><pre>{{ log_tail or '(empty)' }}</pre></div></details>
 </details>
+
+<details class="card part" id="print-again">
+  <summary><h2>Print again</h2><span class="muted small">{{ 'Printed files are kept for ' ~ keep_days ~ (' day' if keep_days == 1 else ' days') if keep_days else 'Off: printed files aren’t kept' }}</span></summary>
+  <p class="muted small">The hub can keep printed files for a while, so people can print them again without uploading them. Only the
+    person who printed a file sees it on the Print page. Someone with access to the hub’s own folders could open them.</p>
+  <form method="post" action="{{ url_for('admin_recent') }}" onsubmit="return this.days.value !== '0' || confirm('Stop keeping printed files, and delete the ones the hub has now, pinned ones too?')">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label for="keep-days">Keep printed files</label>
+    <div class="actions"><select id="keep-days" name="days" style="width:auto">
+      {% for n, t in ((0, 'Not at all'), (1, 'For 1 day'), (7, 'For 7 days'), (30, 'For 30 days')) %}<option value="{{ n }}" {{ 'selected' if n == keep_days }}>{{ t }}</option>{% endfor %}</select>
+      <button>Save</button></div>
+  </form>
+  <p class="muted small">Now: {{ kept_files.files }} file{{ 's' if kept_files.files != 1 }}, {{ '%.1f' % (kept_files.bytes / 1048576) }} MB. The limit is 2 GB; then the oldest go first.
+    Pinned files stay until their owner deletes them, or until they haven’t been printed for a year.</p>
+</details>
 </section>
 
 <section class="tab-panel" data-tab="scanners" role="tabpanel">

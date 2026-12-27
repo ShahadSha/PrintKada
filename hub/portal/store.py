@@ -52,6 +52,18 @@ def _init():
                        owner   TEXT NOT NULL,      -- 'b:<browser id>' or 'u:<username>'
                        created REAL NOT NULL)""")
         c.execute("CREATE INDEX IF NOT EXISTS files_owner ON files(owner)")
+        c.execute("CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
+
+
+def setting(name, otherwise):
+    with db() as c:
+        row = c.execute("SELECT value FROM settings WHERE name=?", (name,)).fetchone()
+    return row["value"] if row else otherwise
+
+
+def save_setting(name, value):
+    with db() as c:
+        c.execute("INSERT INTO settings(name, value) VALUES (?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", (name, str(value)))
 
 
 # ---------------------------------------------------------------- users ---

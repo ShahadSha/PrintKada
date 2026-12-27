@@ -31,11 +31,11 @@
 {# What is printing, waiting, or finished within the last minute. #}
 {% macro print_queue(jobs) -%}
   {% if jobs %}<div class="card queue"><h2>Print queue</h2>
-  {% for j in jobs %}<div class="queue-job"><div><strong>{{ j.name or "Document" }}</strong>
+  {% for j in jobs %}{% if j.more %}<div class="queue-job small muted">And {{ j.more }} more waiting</div>{% else %}<div class="queue-job"><div><strong>{{ j.name or "Document" }}</strong>
       <div class="small muted">{{ j.on }}{% if j.user and j.user not in ('web', 'root', 'anonymous', 'test-page') %} · {{ j.user }}{% endif %}
       {%- if j.state == 'blocked' %} · {% if j.printer_state == 'stopped' %}the printer is paused{% else %}starts when the printer is on{% endif %}{% endif %}</div></div>
     <span class="pill {{ j.state }}">{{ 'Waiting' if j.state == 'blocked' else JOB_WORDS.get(j.state, j.state) }}</span>
-    {% if j.active %}{{ cancel_button(j) }}{% endif %}</div>{% endfor %}
+    {% if j.active %}{{ cancel_button(j) }}{% endif %}</div>{% endif %}{% endfor %}
   </div>{% endif %}
 {%- endmacro %}
 
