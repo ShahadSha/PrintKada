@@ -3,7 +3,7 @@
  */
 (function () {
   'use strict';
-  const $ = id => document.getElementById(id), cfg = JSON.parse($('turn-config').textContent), box = $('turn'), go = $('turn-go'), again = $('turn-again');
+  const $ = id => document.getElementById(id), cfg = JSON.parse($('turn-config').textContent), box = $('turn'), go = $('turn-go'), again = $('turn-again'), pause = $('turn-pause');
   const order = $('turn-order'), over = $('turn-over'), name = document.title, key = t => 'print-backs:' + t.printer;
   const sheets = n => n + (n === 1 ? ' sheet' : ' sheets');
   let list = cfg.turns, picked = null, shown = null, timer = 0, working = false;
@@ -32,6 +32,7 @@
     $('turn-backs').hidden = !t.backs || lost; $('turn-more').hidden = t.backs || lost;
     $('turn-count').textContent = t.sheets > 2 ? 'all ' + sheets(t.sheets) : t.sheets > 1 ? 'both sheets' : 'the sheet'; $('turn-load').textContent = sheets(t.sheets);
     $('turn-exact').textContent = sheets(t.sheets); $('turn-early').hidden = !active;
+    pause.hidden = !t.sent;
     again.hidden = !lost; again.textContent = 'Print the ' + side + ' again';
     if (!working) {
       go.textContent = t.backs ? 'Print the backs' : 'Print the next fronts';
@@ -55,7 +56,7 @@
     const t = list.find(x => x.id === picked);
     if (!t || working) return;
     working = true; clearTimeout(timer); error('');
-    const free = window.hubBusy(button, words), all = [go, again, $('turn-stop')], data = new FormData();
+    const free = window.hubBusy(button, words), all = [go, again, pause, $('turn-stop')], data = new FormData();
     all.forEach(b => { b.disabled = true; });
     data.set('csrf', cfg.csrf); data.set('step', t.step);
     if (order.checked) data.set('order', '1');
@@ -83,7 +84,9 @@
     act('next', go, 'Sending…');
   };
   again.onclick = () => act('again', again, 'Sending…');
-  $('turn-stop').onclick = () => { if (confirm('Stop here? What isn’t printed yet is deleted from the hub.')) act('stop', $('turn-stop'), 'Stopping…'); };
+  $('turn-stop').onclick = () => { if (confirm('Delete the rest? What isn’t printed yet is deleted from the hub.')) act('stop', $('turn-stop'), 'Deleting…'); };
+  pause.onclick = () => window.stopPrinting(current().sent, pause);
+  window.showTurns = turns => { if (!working) { list = turns; show(); } };        // a job was stopped, or goes on
   document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); });
   addEventListener('pageshow', e => { if (e.persisted) look(); });       // back from another page
   show();

@@ -103,6 +103,21 @@ def printer_options(printer, margins=None):
             "gray": bool(model and re.search(r"gray|^black|^mono", model.defchoice or "", re.I))}
 
 
+def print_order(printer):
+    """(True if the print system starts with the last page, True if it makes the copies itself).
+
+    Many inkjets put the paper down with the printed side up, so their drivers ask for the last page first.
+    """
+    try:
+        text = ppd_path(printer).read_text(errors="replace")
+    except OSError:
+        return False, False
+    tray = re.search(r"^\*DefaultOutputBin:\s*(\S+)", text, re.M)
+    order = (tray and re.search(rf'^\*PageStackOrder\s+{re.escape(tray.group(1))}(?:/[^:]*)?:\s*"?(\w+)', text, re.M)
+             or re.search(r'^\*DefaultOutputOrder:\s*"?(\w+)', text, re.M))
+    return bool(order and order.group(1).lower() == "reverse"), bool(re.search(r"^\*cupsManualCopies:\s*True", text, re.M | re.I))
+
+
 # ---------------------------------------------------------------- the plan ---
 def read_plan(text, paper):
     """Check the plan a browser sent. A side is {"turned": bool, "over": bool, "pages": [[page, quarter
@@ -165,6 +180,19 @@ def join(target, *sources):
     out, opened = pikepdf.new(), [_open(source) for source in sources]
     for pdf in opened:
         out.pages.extend(pdf.pages)
+    out.save(target)
+
+
+def pick(source, order_file, target):
+    """Some pages of a PDF, in the order given. 0 is an empty page."""
+    import pikepdf
+    pdf, out = _open(source), pikepdf.new()
+    box = [float(x) for x in pdf.pages[0].mediabox]
+    for number in json.loads(Path(order_file).read_text()):
+        if number:
+            out.pages.append(pdf.pages[number - 1])
+        else:
+            out.add_blank_page(page_size=(box[2] - box[0], box[3] - box[1]))
     out.save(target)
 
 
@@ -323,7 +351,7 @@ def margins(driver, *sizes):
 
 if __name__ == "__main__":
     try:
-        {"build": build, "join": join, "picture": picture, "photos": photos, "margins": margins}[sys.argv[1]](*sys.argv[2:])
+        {"build": build, "join": join, "pick": pick, "picture": picture, "photos": photos, "margins": margins}[sys.argv[1]](*sys.argv[2:])
     except SheetError as error:
         print(f"SHEETS: {error}", file=sys.stderr)
         sys.exit(3)

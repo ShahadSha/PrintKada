@@ -3,6 +3,28 @@
 {% block content %}
 {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
 
+<div class="card turn" id="sent" hidden>
+  <strong id="sent-title" role="status"></strong>
+  <div class="flash error" id="sent-error" role="alert" hidden></div>
+  <p class="small muted" id="sent-running">Paper jam, or something wrong? Stop it, and print the rest later.</p>
+  <div id="sent-rest">
+    <p class="small">Wait until the printer stands still: it finishes the page it has already received.</p>
+    <label for="sent-last" id="sent-ask"></label>
+    <div class="sent-last"><input type="number" id="sent-last" min="0" inputmode="numeric" autocomplete="off" aria-describedby="sent-left">
+      <span id="sent-copies">of <select id="sent-copy" aria-label="Copy"></select></span></div>
+    <p class="small muted" id="sent-backwards">This printer starts with the last page, so the numbers go down.</p>
+    <p id="sent-left" aria-live="polite"></p>
+    <figure id="sent-next" hidden><canvas id="sent-picture"></canvas><figcaption class="small muted">It goes on with this page.</figcaption></figure>
+    <p class="small muted" id="sent-front">Put only the sheets back in whose backs are still missing. If a sheet was spoiled, print its
+      front again on its own first.</p>
+  </div>
+  <div class="actions" id="sent-actions"><button type="button" class="secondary" id="sent-stop">Stop printing</button>
+    <button type="button" id="sent-go">Print the rest</button>
+    <button type="button" class="secondary" id="sent-drop">Delete the rest</button></div>
+  <div class="small" id="sent-others" hidden></div>
+</div>
+<script type="application/json" id="sent-config">{{ {"sent": sent, "url": url_for('print_sent'), "csrf": csrf_token(), "pdfjs": url_for('static', filename='pdfjs/')}|tojson }}</script>
+
 <div class="card turn" id="turn" hidden>
   <strong id="turn-title" role="status"></strong>
   <div class="flash error" id="turn-error" role="alert" hidden></div>
@@ -34,12 +56,14 @@
   </div>
   <div class="actions"><button type="button" id="turn-again" hidden></button>
     <button type="button" id="turn-go"></button>
-    <button type="button" class="secondary" id="turn-stop">Stop here</button></div>
+    <button type="button" class="secondary" id="turn-pause" hidden>Stop printing</button>
+    <button type="button" class="secondary" id="turn-stop">Delete the rest</button></div>
   <p class="small muted" id="turn-keep">You can leave this page, or close it. The hub remembers this for a day, and you find it here again.</p>
   <div class="small" id="turn-others" hidden></div>
 </div>
 <script type="application/json" id="turn-config">{{ {"turns": turns, "url": url_for('print_turns'), "csrf": csrf_token()}|tojson }}</script>
 <script src="{{ url_for('static', filename='turn.js', v=turn_version) }}" defer></script>
+<script src="{{ url_for('static', filename='stop.js', v=stop_version) }}" defer></script>
 
 <div class="card">
   <h1 class="not-phone">Print a document</h1>

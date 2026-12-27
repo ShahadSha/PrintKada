@@ -34,7 +34,7 @@ import scanproxy
 import scanview
 import sheets
 import store
-import turns
+from turns import sent, turns
 import uploads
 
 ADMIN_USER = os.environ.get("ADMIN_USER", "admin")
@@ -208,7 +208,7 @@ def inject_globals():
         "ipp_base": f"http://{host}:{CUPS_PORT}/printers/",
         "env": ENVIRONMENT,
         "inbox": INBOX,
-        "unfinished": [] if request.endpoint == "print_page" else turns.mine(turn_owners()),     # back sides still to print
+        "unfinished": [] if request.endpoint == "print_page" else unfinished_jobs(),
         "max_mb": MAX_UPLOAD_MB,
         "max_driver_mb": MAX_DRIVER_UPLOAD_MB,
         # Address printers should use to reach the hub ("localhost" is useless to them).
@@ -1043,7 +1043,7 @@ def _warm_ppds():
 
 threading.Thread(target=_warm_ppds, daemon=True).start()
 care.start(conn)
-uploads.start(turns.sweep)
+uploads.start(turns.sweep, sent.sweep)
 
 
 # ----------------------------------------------------------------- public ---
@@ -1090,10 +1090,11 @@ def print_page():
     except (RuntimeError, cups.IPPError) as e:
         printers, jobs, err = [], [], f"Cannot reach CUPS: {e}"
     return render_template("print.html", printers=printers, jobs=jobs, error=err,
-                           scanners=list_scanners(), turns=turn_views(),
+                           scanners=list_scanners(), turns=turn_views(), sent=sent_views(),
                            accepted=sorted(ACCEPTED), max_files=MAX_FILES, has_office=HAS_OFFICE,
                            script_version=int(os.path.getmtime(os.path.join(app.static_folder, "print.js"))),
-                           turn_version=int(os.path.getmtime(os.path.join(app.static_folder, "turn.js"))))
+                           turn_version=int(os.path.getmtime(os.path.join(app.static_folder, "turn.js"))),
+                           stop_version=int(os.path.getmtime(os.path.join(app.static_folder, "stop.js"))))
 
 
 @app.get("/scan")
@@ -1507,7 +1508,10 @@ def print_file():
             done = start_turn(kept, printer, offers, options, by_hand) and f"Sent \u201c{kept['filename']}\u201d to {printer}."
         elif planned:
             path, options = make_sheets(kept["path"], kept["folder"], printer, offers, options, planned)
-            done = send_to_printer(printer, path, kept["filename"], options)
+            user = job_owner()
+            job = print_job(printer, path, kept["filename"], options, user)
+            note_sent(job, printer, kept["filename"], options, user, page_numbers(planned))
+            done = f"Sent \u201c{kept['filename']}\u201d to {printer} (job {job})."
         else:
             for d in docs:
                 done = send_to_printer(printer, d["path"], d["filename"], options)
@@ -1553,7 +1557,7 @@ def start_turn(doc, printer, offers, options, text):
         raise PrintProblem("The page layout didn't arrive correctly. Reload the page and try again.")
     ready = flat_pdf(as_pdf(doc["path"], printer), doc["folder"])
     turn = turns.new(ready, owners=turn_owners(new=True), printer=printer, filename=doc["filename"], options=options,
-                     user=job_owner(), short=short, runs=runs)
+                     user=job_owner(), short=short, runs=runs, step=0, job=None)
     try:
         return print_step(turns.read(turn, turn_owners(new=True)), offers)
     except BaseException:
@@ -1580,6 +1584,8 @@ def print_step(t, offers, order=False, over=False):
             source.chmod(0o644)
             path, options = make_sheets(source, folder, t["printer"], offers, dict(t["options"], sides="one-sided"), json.dumps(plan))
             t["job"] = print_job(t["printer"], path, t["filename"], options, t["user"])
+            note_sent(t["job"], t["printer"], t["filename"], options, t["user"], page_numbers(json.dumps(plan)), turn=t["id"],
+                      side="backs" if t["step"] % 2 else "fronts")
         finally:
             uploads.drop(folder)
     t["step"] += 1
@@ -1588,15 +1594,17 @@ def print_step(t, offers, order=False, over=False):
     if t["step"] >= 2 * len(t["runs"]):
         turns.drop(t["id"])
         return True
-    turns.write(t["id"], {k: v for k, v in t.items() if k != "id"})
+    turns.write(t["id"], t)
     return False
 
 
 def turn_views():
     """What the Print page shows about this browser's unfinished jobs."""
-    found, c = [], None
+    found, c, noted = [], None, {s["job"]: s for s in sent.mine(turn_owners()) if s["turn"]}
     for t in turns.mine(turn_owners()):
-        state = "sent"
+        state, note = "sent", noted.get(t["job"])
+        if note and note["turn"] == t["id"] and note["stopped"]:
+            continue                                     # shown as a stopped job until that goes on
         try:
             c = c or conn()
             job = c.getJobAttributes(t["job"], ["job-state"]).get("job-state") if t["job"] else 9
@@ -1607,6 +1615,7 @@ def turn_views():
             pass                                         # the print system forgets jobs after a day: it's done
         run, backs = divmod(t["step"], 2)
         found.append({"id": t["id"], "file": t["filename"], "printer": t["printer"], "step": t["step"], "backs": bool(backs), "state": state,
+                      "sent": note["id"] if note and state in ("printing", "waiting") and len(paper_order(note)) > 1 else None,
                       "part": run + 1, "parts": len(t["runs"]), "sheets": len(t["runs"][run][0]["sides"]) * int(t["options"].get("copies", 1))})
     return found
 
@@ -1637,6 +1646,181 @@ def print_turn(turn, action):
     if done:
         flash(f"Sent the back sides of \u201c{t['filename']}\u201d to {t['printer']}.", "ok")
     return {"ok": not error, "error": error, "done": done, "turns": turn_views()}
+
+
+# ------------------------------------------------- stopping and going on later ---
+def page_numbers(plan_text):
+    """The document's page on each side of a plan, None for an empty side. One None instead of the list if
+    the sides can't be told apart by a page number: several pages on a sheet, or one page across several."""
+    found = [[p[0] for p in s.get("pages") or []] for s in json.loads(plan_text)["sides"]]
+    used = [p for pages in found for p in pages]
+    return [pages[0] if pages else None for pages in found], len(set(used)) == len(used) and all(len(p) < 2 for p in found)
+
+
+def note_sent(job, printer, filename, options, user, numbers, copy=None, turn=None, side=None):
+    """Remember what is on the pages of a job, in case it's stopped halfway. The document isn't kept."""
+    if options.get("sides") is None:
+        return                                           # the printer decides, so it's unknown what shares a sheet
+    try:
+        sent.new(owners=turn_owners(new=True), job=job, at=time.time(), printer=printer, filename=filename, options=options, user=user,
+                 numbers=numbers[0], by_number=numbers[1], copy=copy, turn=turn, side=side, stopped=False)
+    except OSError as e:
+        print(f"[portal] job {job} can't be continued if it's stopped: {e}", flush=True)
+
+
+def paper_order(s):
+    """The sheets of a sent job as they come out of the printer: [copy, [side, …]], sides counted from 0."""
+    both, copies, count = s["options"]["sides"] != "one-sided", int(s["options"].get("copies", 1)), len(s["numbers"])
+    last_first, own_copies = sheets.print_order(s["printer"])
+    stack = [[i, i + 1] if both and i + 1 < count else [i] for i in range(0, count, 2 if both else 1)]
+    if last_first:
+        stack.reverse()
+    if s["copy"]:
+        return [[s["copy"][sides[0]], sides] for sides in stack]
+    if s["options"].get("collate") == "false" and not (both and own_copies):
+        return [[c, sides] for sides in stack for c in range(1, copies + 1)]
+    return [[c, sides] for c in range(1, copies + 1) for sides in stack]
+
+
+def print_system_job(c, s):
+    """The job's state in the print system, or None if it isn't there. Job numbers can start at 1 again after a reinstall."""
+    try:
+        a = c.getJobAttributes(s["job"], ["job-state", "time-at-creation", "job-printer-uri"])
+    except cups.IPPError:
+        return None
+    same = a.get("job-printer-uri", "").rsplit("/", 1)[-1] == s["printer"] and abs(a.get("time-at-creation", 0) - s["at"]) < 120
+    return a.get("job-state") if same else None
+
+
+def unfinished_jobs():
+    """This browser's jobs that are only half printed, for the reminder on the other pages."""
+    owners = turn_owners()
+    stopped = [s for s in sent.mine(owners) if s["stopped"]]
+    return stopped + [t for t in turns.mine(owners) if t["job"] not in {s["job"] for s in stopped if s["turn"] == t["id"]}]
+
+
+def sent_views():
+    """What the Print page shows about this browser's jobs that are printing or were stopped."""
+    owners, found, c = turn_owners(), [], None
+    waiting = {(t["id"], t["job"]) for t in turns.mine(owners)}      # these have a card of their own
+    for s in sorted(sent.mine(owners), key=lambda s: (not s["stopped"], s["job"])):
+        view = {"id": s["id"], "file": s["filename"], "printer": s["printer"], "side": s["side"]}
+        if s["stopped"]:
+            found.append({**view, "state": "stopped", "both": s["options"]["sides"] != "one-sided", "byNumber": s["by_number"],
+                          "copies": int(s["options"].get("copies", 1)) if not s["copy"] else max(s["copy"]),
+                          "sheets": [[copy, sides[0] + 1, [s["numbers"][i] for i in sides]] for copy, sides in paper_order(s)]})
+            continue
+        try:
+            c = c or conn()
+            state = print_system_job(c, s)
+        except CupsDown:
+            break
+        if state is None or state >= 7:
+            sent.drop(s["id"])                           # printed or canceled
+        elif (s["turn"], s["job"]) not in waiting and len(paper_order(s)) > 1:
+            found.append({**view, "state": "printing" if state == 5 else "waiting"})
+    return found
+
+
+def stop_sent(s):
+    """Stop a job, and fetch its document first: the print system deletes it when the job ends."""
+    c, copy = conn(), None
+    if (print_system_job(c, s) or 9) >= 7:
+        sent.drop(s["id"])
+        raise PrintProblem(f"\u201c{s['filename']}\u201d has already been sent to the printer completely, so it can't be stopped here any more.")
+    try:
+        copy = c.getDocument(f"ipp://localhost/printers/{s['printer']}", s["job"], 1)["file"]
+        shutil.copyfile(copy, sent.document(s["id"]))
+        sent.write(s["id"], {**s, "stopped": True})
+        c.cancelJob(s["job"])
+    except (cups.IPPError, RuntimeError, OSError, KeyError) as e:
+        print(f"[portal] job {s['job']} can't be stopped: {e}", flush=True)
+        if (print_system_job(c, s) or 9) >= 7:
+            sent.drop(s["id"])
+            raise PrintProblem(f"\u201c{s['filename']}\u201d was just finished, so there is nothing to stop.")
+        sent.document(s["id"]).unlink(missing_ok=True)
+        sent.write(s["id"], {**s, "stopped": False})
+        raise PrintProblem("The hub couldn't stop this job. Try again, or press Cancel under Recent jobs.")
+    finally:
+        if copy:
+            Path(copy).unlink(missing_ok=True)
+
+
+def print_rest(s, good):
+    """Print a stopped job from where it was. good: how many sheets came out well."""
+    order = paper_order(s)[good:]
+    if sheets.print_order(s["printer"])[0]:
+        order.reverse()                                  # the print system turns it around once more
+    both, sides = s["options"]["sides"] != "one-sided", []
+    for i, (copy, on_sheet) in enumerate(order):
+        sides += [(n, copy) for n in on_sheet]
+        if both and len(on_sheet) == 1 and i + 1 < len(order):
+            sides.append((None, copy))                   # an empty back, so the next copy starts on its own sheet
+    if len(sides) > sheets.MAX_SIDES:
+        raise PrintProblem(f"That's more than {sheets.MAX_SIDES} pages. Print the rest as a new job, in parts.")
+    _, folder = uploads.new_folder()
+    try:
+        source, target, wanted = folder / "document.pdf", folder / "rest.pdf", folder / "order.json"
+        shutil.copyfile(sent.document(s["id"]), source)
+        source.chmod(0o644)
+        wanted.write_text(json.dumps([0 if n is None else n + 1 for n, _ in sides]))
+        run_sheets("pick", source, wanted, target)
+        options = {k: v for k, v in s["options"].items() if k not in ("copies", "collate")}
+        job = print_job(s["printer"], target, s["filename"], options, s["user"])
+    finally:
+        uploads.drop(folder)
+    note_sent(job, s["printer"], s["filename"], options, s["user"], ([None if n is None else s["numbers"][n] for n, _ in sides], s["by_number"]),
+              copy=[c for _, c in sides], turn=s["turn"], side=s["side"])
+    if s["turn"]:
+        with turns.locked(s["turn"]):
+            t = turns.read(s["turn"], turn_owners())
+            if t and t["job"] == s["job"]:
+                turns.write(t["id"], {**t, "job": job})
+    sent.drop(s["id"])
+
+
+@app.get("/print/sent")
+def print_sent():
+    return {"sent": sent_views(), "turns": turn_views()}
+
+
+@app.get("/print/sent/<job>.pdf")
+def print_sent_pdf(job):
+    s = sent.read(job, turn_owners())
+    if not s or not s["stopped"]:
+        abort(404)
+    response = send_file(sent.document(job), mimetype="application/pdf", conditional=True)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@app.post("/print/sent/<job>/<action>")
+def print_sent_action(job, action):
+    owners, error = turn_owners(), None
+    if action not in ("stop", "rest", "drop"):
+        abort(404)
+    with sent.locked(job):
+        s = sent.read(job, owners)
+        try:
+            if not s:
+                # Pressed twice, or finished in the meantime. The page shows what's left.
+                error = "This job is finished already." if action == "stop" else None
+            elif action == "stop" and not s["stopped"]:
+                # Fronts stopped with their backs already waiting: those would come out on blank paper.
+                for later in sorted(sent.mine(owners), key=lambda x: -x["job"]):
+                    if s["turn"] and later["turn"] == s["turn"] and later["job"] > s["job"] and not later["stopped"]:
+                        stop_sent(later)
+                stop_sent(s)
+            elif action == "rest" and s["stopped"]:
+                good = request.form.get("good", "")
+                if not good.isascii() or not good.isdigit() or int(good) >= len(paper_order(s)):
+                    raise PrintProblem("There are no such pages in this job.")
+                print_rest(s, int(good))
+            elif action == "drop" and s["stopped"]:
+                sent.drop(job)
+        except PrintProblem as e:
+            error = str(e)
+    return {"ok": not error, "error": error, "sent": sent_views(), "turns": turn_views()}
 
 
 @app.post("/print/open")

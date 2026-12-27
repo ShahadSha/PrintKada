@@ -54,6 +54,8 @@ On the **Print** page:
   from its driver, so every printer shows its own.
 - **Both sides on printers that can't turn the paper**: the hub prints the fronts, tells you how to put the stack back, and
   prints the backs. You can close the page in between and continue later. See [Booklets and printing on both sides](#booklets-and-printing-on-both-sides).
+- **Stop and continue**: stop a print job after a paper jam or when something looks wrong, say which page was the last good one, and
+  print only the rest. See [Stopping a print job and printing the rest](#stopping-a-print-job-and-printing-the-rest).
 - **Easier uploads**: drop a file anywhere on the page, see the upload progress, and cancel it. If something goes wrong, your
   file and settings stay filled in.
 
@@ -303,6 +305,20 @@ hub deletes it.
 **Don't want to wait for the button?** Put exactly as many sheets in the printer as the job needs, and press *Print the backs*
 right after *Print*. The printer stops when it runs out of paper. Turn the stack over, put it back, and press the paper button on the
 printer. Try this with a short document first, because printers differ.
+
+### Stopping a print job and printing the rest
+
+While something with more than one sheet is printing, the **Print** page shows it at the top with a **Stop printing** button.
+
+1. Press **Stop printing**, and wait until the printer stands still. It finishes the page it has already received.
+2. Type the last page that came out well. With several pages on a sheet, or a booklet, count the sheets instead.
+3. Check the picture: it shows the page it goes on with. Then press **Print the rest**.
+
+You don't have to choose the file or the settings again. Many inkjets start with the last page, so for them the rest is, for example,
+pages 4 to 1. The hub knows this from the driver and tells you. It works with copies and for both sides too.
+
+You can also continue later: the hub keeps a stopped job for a day, for the browser that sent it. *Cancel* under *Recent jobs* ends a
+job for good. Stopping only works for files sent from the Print page, and only until the printer has received everything.
 
 **More sheets than the tray holds?** Set *Sheets at a time*. The hub then prints the fronts and backs of the first part, asks
 you to load more paper, and goes on with the next part.
@@ -746,7 +762,8 @@ nozzle care schedules.
 - A [backup](#backup-and-restore) holds those hashes and your printers' addresses. Only admins can download or restore one.
 - Files are sent to the hub only when you press *Print*, except the ones it has to convert for the preview. They are deleted
   right after printing, or after about 35 minutes at most, and only the browser that sent them can open them. When you turn the
-  paper over by hand, the hub keeps the document until the backs are printed, for a day at most (`data/portal/turns/`).
+  paper over by hand, the hub keeps the document until the backs are printed, for a day at most (`data/portal/turns/`). The same goes for a
+  job you stopped (`data/portal/sent/`), until you print or delete the rest.
 - Don't expose ports 80/631 (or the inbox's FTP ports) to the internet.
 - To shrink the image by ~400 MB, set `INSTALL_OFFICE=false` in `.env` and rebuild.
   Office files then have to be saved as PDF before uploading.
