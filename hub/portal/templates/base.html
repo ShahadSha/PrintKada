@@ -173,7 +173,7 @@
     .more .checks { flex-direction:column; gap:8px; }
     @media (min-width:800px) {
       .print-fields { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:0 28px; align-items:start; }
-      .print-go { position:sticky; z-index:2; bottom:16px; background:var(--card); border-radius:6px; box-shadow:0 0 0 8px var(--card); }   /* in reach with More options open */
+      .print-fields:has(.filebox.has) .print-go { position:sticky; z-index:2; bottom:16px; background:var(--card); border-radius:6px; box-shadow:0 0 0 8px var(--card); }   /* in reach with More options open */
       .filebox.on:not(.has) .filebox-empty { min-height:330px; justify-content:center; } .filebox.on:has(+ .recent:not([hidden])) .filebox-empty { min-height:190px; }
     }
     .preview { margin-top:14px; padding:12px 16px; border:1px solid var(--line); border-radius:10px; background:var(--bg); }

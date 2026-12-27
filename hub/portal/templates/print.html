@@ -211,7 +211,10 @@
           <select id="bundle" name="bundle">
             <option value="0">All sheets together (staple it)</option>
             {% for n in (1, 2, 3, 4, 5, 6, 8) %}<option value="{{ n }}">Bundles of {{ n }} sheet{{ 's' if n > 1 }} (to sew or glue)</option>{% endfor %}
+            <option value="custom">Custom…</option>
           </select></div>
+        <div data-row data-js hidden><label for="bundle_n">Sheets in a bundle</label>
+          <input id="bundle_n" type="number" name="bundle_n" value="7" min="1" max="40" inputmode="numeric" required></div>
         <div data-row data-js hidden>
           <label for="space">Extra space at the fold</label>
           <select id="space" name="space">
@@ -230,7 +233,10 @@
           <select id="batch" name="batch">
             <option value="0">All at once</option>
             {% for n in (10, 20, 30, 40, 50, 100) %}<option value="{{ n }}">{{ n }}, then load more paper</option>{% endfor %}
+            <option value="custom">Custom…</option>
           </select></div>
+        <div data-row data-js hidden><label for="batch_n">Sheets your tray holds</label>
+          <input id="batch_n" type="number" name="batch_n" value="60" min="1" max="500" inputmode="numeric" required></div>
       </div>
       <details class="more"><summary>More options</summary>
         <div data-layout>
@@ -243,7 +249,7 @@
               <option value="custom" data-js hidden disabled>Custom</option>
             </select></div>
           <div data-row data-js hidden><label for="percent">Size in %</label>
-            <input id="percent" type="number" name="percent" value="100" min="10" max="400"></div>
+            <input id="percent" type="number" name="percent" value="100" min="10" max="400" required></div>
           <div data-row><label for="orient">Orientation</label>
             <select id="orient" name="orient">
               <option value="auto">Automatic</option>

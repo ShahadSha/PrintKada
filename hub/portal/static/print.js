@@ -179,17 +179,19 @@
     return [].concat(...sheets);
   }
 
+  const number = name => { const f = fields[name]; return Math.max(+f.min, Math.min(+f.max, parseInt(f.value, 10) || +f.defaultValue)); };
+  const amount = name => fields[name].value === 'custom' ? number(name + '_n') : +fields[name].value;      // from the list, or typed
   function settings() {
     const paper = printer.papers.find(p => p.id === fields.paper.value) || printer.papers[0], layout = fields.layout.value;
     const booklet = layout === 'booklet', both = booklet || (+layout > 0 && fields.sides.value !== 'one-sided'), byHand = both && !printer.duplex;
     return {
       paper, w: paper.w, h: paper.h, edges: printer.borderless && fields.borderless.checked ? [0, 0, 0, 0] : paper.edges,
-      each: +layout || 0, booklet, bundle: +fields.bundle.value, space: +fields.space.value * MM, mini: layout === 'mini',
+      each: +layout || 0, booklet, bundle: amount('bundle'), space: +fields.space.value * MM, mini: layout === 'mini',
       poster: layout === 'poster' ? +fields.poster.value : 0, cut: fields.cut.checked,
       photo: layout === 'photos' ? fields.photo.value.split('x').map(x => x * MM) : null, many: +fields.many.value,
       face: fields.photo.selectedOptions[0].hasAttribute('data-face'), holes: +layout ? +fields.holes.value * MM : 0,
-      both, edge: booklet || fields.sides.value === 'two-sided-short-edge' ? 'short' : 'long', byHand, batch: byHand ? +fields.batch.value : 0,
-      scale: fields.scale.value, percent: Math.max(10, Math.min(400, +fields.percent.value || 100)), orient: fields.orient.value,
+      both, edge: booklet || fields.sides.value === 'two-sided-short-edge' ? 'short' : 'long', byHand, batch: byHand ? amount('batch') : 0,
+      scale: fields.scale.value, percent: number('percent'), orient: fields.orient.value,
       down: fields.order.value === 'down', rtl: fields.rtl.checked, lines: fields.lines.checked, reverse: fields.reverse.checked,
       copies: Math.max(1, Math.min(99, parseInt(fields.copies.value, 10) || 1)),
     };
@@ -454,6 +456,7 @@
         else if (sheets > 30 && !set.batch) say('If your tray doesn’t hold ' + sheets + ' sheets, choose “Sheets at a time”.');
       }
       if (pages.length && set.booklet && !set.bundle && sides.length > 24) say(sides.length / 2 + ' sheets folded together get thick. Bundles of 4 fold better.');
+      if (pages.length && set.booklet && set.bundle > 10 && sides.length > 20) say('Bundles of more than 10 sheets are hard to fold flat on normal paper.');
       if (set.mini && sides.length > 1) about = 'A mini book holds 8 pages, so this makes ' + sides.length + ' of them, one per sheet.';
       if (set.poster && sides.length) {
         const {w, h} = sides[0].pages[0];
@@ -510,9 +513,9 @@
   }
   /* Settings this browser remembers for each printer: the last ones used, and presets people saved. */
   const CHOICES = ['color', 'paper', 'layout', 'bundle', 'space', 'poster', 'photo', 'many', 'sides', 'batch', 'scale', 'percent', 'orient', 'order',
-                   'holes', 'type', 'quality', 'tray', 'copies_order'], TICKS = ['borderless', 'cut', 'lines', 'reverse', 'rtl', 'skip'];
-  const preset = $('preset'), usual = {};
-  for (const n of CHOICES) usual[n] = n === 'percent' ? '100' : (fields[n].options[0] || {}).value;
+                   'holes', 'type', 'quality', 'tray', 'copies_order', 'bundle_n', 'batch_n'], TICKS = ['borderless', 'cut', 'lines', 'reverse', 'rtl', 'skip'];
+  const NUMBERS = ['percent', 'bundle_n', 'batch_n'], preset = $('preset'), usual = {};
+  for (const n of CHOICES) usual[n] = NUMBERS.includes(n) ? fields[n].defaultValue : (fields[n].options[0] || {}).value;
   for (const n of TICKS) usual[n] = fields[n].defaultChecked;
   const stored = {
     get(key, otherwise) { try { return JSON.parse(localStorage.getItem(key)) || otherwise; } catch (e) { return otherwise; } },
@@ -554,7 +557,7 @@
   function apply(values) {
     const start = normal();
     for (const n of CHOICES) {
-      const select = fields[n], can = v => n === 'percent' || [...select.options].some(o => o.value === v && !o.disabled);
+      const select = fields[n], can = v => NUMBERS.includes(n) || [...select.options].some(o => o.value === v && !o.disabled);
       if (select.disabled) continue;
       select.value = values[n] !== undefined && can(values[n]) ? values[n] : start[n];
     }
@@ -648,7 +651,7 @@
       const start = normal(), changed = n => !fields[n].disabled && !fields[n].closest('[hidden]') && String(fields[n].type === 'checkbox' ? fields[n].checked : fields[n].value) !== String(start[n]);
       all.push(said('paper'), fields.layout.value !== '1' ? said('layout').split(',')[0] : '',
         fields.sides.closest('[hidden]') ? '' : fields.sides.value === 'one-sided' ? 'One side' : 'Both sides', fields.pages.value.trim() ? 'Pages ' + fields.pages.value.trim() : '');
-      const others = [...CHOICES, ...TICKS].filter(n => !SHOWN.includes(n) && changed(n)).length;
+      const others = [...CHOICES, ...TICKS].filter(n => !SHOWN.includes(n) && !n.endsWith('_n') && changed(n)).length;
       if (others) all.push('+ ' + others + ' more');
     }
     $('set-text').textContent = all.filter(Boolean).join(' · ');
@@ -666,16 +669,19 @@
     setLine.setAttribute('aria-expanded', !on); $('set-open').textContent = on ? 'Change' : 'Hide';
   }
   setLine.addEventListener('click', () => fold(!column.classList.contains('short')));
-  form.addEventListener('invalid', () => fold(false), true);                      // or the browser can't show which field is wrong
+  form.addEventListener('invalid', e => { fold(false); const d = e.target.closest('details'); if (d) d.open = true; }, true);                      // or the browser can't show which field is wrong
   function controls() {                              // only show what makes sense together
     const layout = fields.layout.value, one = layout === '1', pages = +layout > 0, sheet = layout === 'poster' || layout === 'photos';
     const show = (name, on) => { fields[name].closest('[data-row]').hidden = !on; };
     show('percent', one && fields.scale.value === 'custom');
     show('scale', one); show('orient', pages); show('sides', pages); show('holes', pages); show('lines', pages);
     show('order', pages && !one); show('rtl', !one && !sheet);
-    show('bundle', layout === 'booklet'); show('space', layout === 'booklet');
+    show('bundle', layout === 'booklet'); show('space', layout === 'booklet'); show('bundle_n', layout === 'booklet' && fields.bundle.value === 'custom');
     show('poster', layout === 'poster'); show('photo', layout === 'photos'); show('many', layout === 'photos'); show('cut', sheet);
     show('batch', !!printer && !printer.duplex && (layout === 'booklet' || (pages && fields.sides.value !== 'one-sided')));
+    show('batch_n', !fields.batch.closest('[data-row]').hidden && fields.batch.value === 'custom');
+    // A wrong number that isn't shown would stop the form without saying why.
+    for (const n of NUMBERS) if (fields[n].closest('[hidden]') && !fields[n].validity.valid) fields[n].value = fields[n].defaultValue;
     fields.copies_order.closest('[data-row]').hidden = !(+fields.copies.value > 1);
     $('fold-help').hidden = layout !== 'mini' && !justPrinted;
   }
@@ -689,7 +695,7 @@
     if (name === 'skip') blanks(true);
     controls(); update();
   });
-  for (const name of ['copies', 'percent']) fields[name].addEventListener('input', () => { if (name === 'percent' && printer) { touched = true; presets(''); } controls(); update(); });
+  for (const name of ['copies', ...NUMBERS]) fields[name].addEventListener('input', () => { if (name !== 'copies' && printer) { touched = true; presets(''); } controls(); update(); });
   fields.pages.addEventListener('input', () => {
     if (!doc) return;
     const ok = readPages();

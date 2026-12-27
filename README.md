@@ -292,7 +292,7 @@ wrongly with `everywhere` (bad margins, a missing feature you need).
 
 On the **Print** page, *Layout* → **Booklet** puts two pages side by side, in the right order to fold the stack in the middle.
 *All sheets together* suits a thin booklet you staple. For something thicker, choose *Bundles of 4 sheets*, fold each bundle
-on its own, and sew or glue them together. If your paper is A4, the booklet is A5. If text gets too close to the middle, choose
+on its own, and sew or glue them together. *Custom…* takes any number up to 40, but more than 10 sheets are hard to fold flat. If your paper is A4, the booklet is A5. If text gets too close to the middle, choose
 *Extra space at the fold*.
 
 *Layout* → **Mini book** puts 8 pages on one side of one sheet. After folding and a single cut it's a small book (A7 from A4
@@ -327,7 +327,7 @@ pages 4 to 1. The hub knows this from the driver and tells you. It works with co
 You can also continue later: the hub keeps a stopped job for a day, for the browser that sent it. *Cancel* in the print queue or under *Recent jobs*
 ends a job for good. Stopping only works for files sent from the Print page, and only until the printer has received everything.
 
-**More sheets than the tray holds?** Set *Sheets at a time*. The hub then prints the fronts and backs of the first part, asks
+**More sheets than the tray holds?** Set *Sheets at a time*, with *Custom…* for a number that isn't in the list. The hub then prints the fronts and backs of the first part, asks
 you to load more paper, and goes on with the next part.
 
 Printers stack paper differently, so try it with 3 or 4 pages first. If the backs land on the wrong sheets or upside down, tick
