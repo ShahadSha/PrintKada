@@ -39,6 +39,58 @@
      Returns the printed sides: {w, h, edges, turned, pages: [{n, turn, x, y, w, h, clip}], marks: lines to cut along}. x and y count from the
      top left corner of the sheet the way it is read; turned: the sheet lies sideways in the printer. */
   const MM = 72 / 25.4;
+  /* Saving ink, by the same rules as _thrifty() in sheets.py: "b" draws colored text in black, "p" leaves out pictures. */
+  let inkLook = '', inText = false, patched = false, keptPictures = false;
+  const lookNow = () => printer ? (fields.black.checked ? 'b' : '') + (fields.bare.checked ? 'p' : '') : '';
+  function dark(style) {                             // colored and not light: light text is probably on a dark background
+    const c = /^#(..)(..)(..)$/.exec(style);
+    if (!c) return false;
+    const [r, g, b] = c.slice(1).map(x => parseInt(x, 16) / 255);
+    return Math.max(r, g, b) - Math.min(r, g, b) > .08 && .299 * r + .587 * g + .114 * b < .6;
+  }
+  function patch() {                                 // PDF.js has no setting for the color of text, so step in while it draws letters
+    if (patched) return;
+    patched = true;
+    const all = CanvasRenderingContext2D.prototype;
+    for (const [name, style] of [['fillText', 'fillStyle'], ['fill', 'fillStyle'], ['strokeText', 'strokeStyle'], ['stroke', 'strokeStyle']]) {
+      const real = all[name];
+      all[name] = function (...args) {
+        const was = inText && this[style];
+        if (!was || !dark(was)) return real.apply(this, args);
+        this[style] = '#000'; real.apply(this, args); this[style] = was;
+      };
+    }
+  }
+  function dot(args) {                               // one dot stretched into a line or a box isn't a picture
+    const [a, w, h] = args || [];
+    return typeof a === 'string' ? w * h === 1 : !!a && a.width * a.height === 1;
+  }
+  /* What to skip and what to change while a page is drawn. */
+  async function drawing(page, look) {
+    const ops = pdfjs.OPS, only = {};
+    let skip = null;
+    if (look.includes('p')) {
+      const all = await page.getOperatorList({intent: 'print'}), modes = [];
+      let mode = 0, words = false;
+      for (let i = 0; i < all.fnArray.length && !words; i++) {
+        const f = all.fnArray[i];
+        if (f === ops.save) modes.push(mode); else if (f === ops.restore) mode = modes.length ? modes.pop() : mode;
+        else if (f === ops.setTextRenderingMode) mode = all.argsArray[i][0];
+        else if (f === ops.showText) words = (mode & 3) !== 3;
+      }
+      if (words) skip = new Set([ops.paintImageXObject, ops.paintInlineImageXObject, ops.paintInlineImageXObjectGroup, ops.paintImageXObjectRepeat,
+        ops.paintImageMaskXObject, ops.paintImageMaskXObjectGroup, ops.paintImageMaskXObjectRepeat]);
+      else keptPictures = true;                      // a scan or a photo: without its picture the page would be empty
+    }
+    if (look.includes('b')) patch();
+    if (skip || look.includes('b')) only.operationsFilter = (i, all) => {
+      const f = all.fnArray[i];
+      if (skip && skip.has(f) && !dot(all.argsArray[i])) return false;
+      if (look.includes('b') && f === ops.showText !== inText) { inText = !inText; if (inText) Promise.resolve().then(() => { inText = false; }); }
+      return true;
+    };
+    return only;
+  }
   function makePlan(pages, size, set) {
     const face = turned => {
       const [l, t, r, b] = set.edges;
@@ -192,7 +244,7 @@
       face: fields.photo.selectedOptions[0].hasAttribute('data-face'), holes: +layout ? +fields.holes.value * MM : 0,
       both, edge: booklet || fields.sides.value === 'two-sided-short-edge' ? 'short' : 'long', byHand, batch: byHand ? amount('batch') : 0,
       scale: fields.scale.value, percent: number('percent'), orient: fields.orient.value,
-      down: fields.order.value === 'down', rtl: fields.rtl.checked, lines: fields.lines.checked, reverse: fields.reverse.checked,
+      down: fields.order.value === 'down', rtl: fields.rtl.checked, lines: fields.lines.checked, light: +fields.light.value, black: fields.black.checked, bare: fields.bare.checked, reverse: fields.reverse.checked,
       copies: Math.max(1, Math.min(99, parseInt(fields.copies.value, 10) || 1)),
     };
   }
@@ -235,11 +287,11 @@
     }
     return {
       count: pdf.numPages, size: n => sizes[n], close: () => loading.destroy(),
-      async draw(n, pixels) {
-        const page = await pdf.getPage(n), viewport = page.getViewport({scale: pixels / Math.max(...sizes[n])});
+      async draw(n, pixels, look = '') {
+        const page = await pdf.getPage(n), only = look ? await drawing(page, look) : {}, viewport = page.getViewport({scale: pixels / Math.max(...sizes[n])});
         const canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.round(viewport.width)); canvas.height = Math.max(1, Math.round(viewport.height));
-        await page.render({canvas, viewport, intent: 'print', background: '#fff'}).promise;
+        await page.render({canvas, viewport, intent: 'print', background: '#fff', ...only}).promise;
         page.cleanup();
         return canvas;
       },
@@ -272,11 +324,12 @@
     return c;
   }
   function draw(n, pixels, wanted) {                 // one after the other; pages scrolled away in the meantime are skipped
-    const from = doc;
+    const from = doc, look = inkLook;
     return queue = queue.then(async () => {
-      if (doc !== from || getDrawn(n, pixels) || !wanted()) return;
-      const c = await from.draw(n, pixels);
-      if (doc !== from) return;
+      if (doc !== from || look !== inkLook || getDrawn(n, pixels) || !wanted()) return;
+      const told = keptPictures, c = await from.draw(n, pixels, look);
+      if (keptPictures && !told) setTimeout(update);                   // say so under the preview
+      if (doc !== from || look !== inkLook) return;
       drawn.set(n + ':' + pixels, c); pixelsUsed += c.width * c.height;
       for (const [key, old] of drawn) {
         if (pixelsUsed < 4e7 || old === c) break;
@@ -292,6 +345,7 @@
     canvas.width = Math.round(side.w * s); canvas.height = Math.round(side.h * s);
     c.fillStyle = '#fff'; c.fillRect(0, 0, canvas.width, canvas.height);
     let complete = true;
+    const light = printer ? +fields.light.value / 100 : 0;
     for (const p of side.pages) {
       const page = getDrawn(p.n, fine(side, pixels)), sideways = p.turn % 2;
       c.save();
@@ -299,8 +353,10 @@
       c.beginPath(); c.rect(p.clip.x, p.clip.y, p.clip.w, p.clip.h); c.clip();
       c.translate(p.x + p.w / 2, p.y + p.h / 2); c.rotate(p.turn * Math.PI / 2);
       const w = sideways ? p.h : p.w, h = sideways ? p.w : p.h;
-      if (page) c.drawImage(page, -w / 2, -h / 2, w, h);
-      else { complete = false; c.fillStyle = '#eee'; c.fillRect(-w / 2, -h / 2, w, h); }
+      if (page) {
+        c.drawImage(page, -w / 2, -h / 2, w, h);
+        if (light) { c.fillStyle = 'rgba(255,255,255,' + light + ')'; c.fillRect(-w / 2, -h / 2, w, h); }
+      } else { complete = false; c.fillStyle = '#eee'; c.fillRect(-w / 2, -h / 2, w, h); }
       c.restore();
       if (lines) { c.strokeStyle = '#999'; c.lineWidth = Math.max(1, s / 2); c.strokeRect(p.x * s, p.y * s, p.w * s, p.h * s); }
     }
@@ -394,6 +450,7 @@
       return;
     }
     if (!doc) { button.disabled = !!blocked(); return; }
+    if (inkLook !== lookNow()) { inkLook = lookNow(); keptPictures = false; drawn.clear(); pixelsUsed = 0; }
     const set = printer && settings(), pages = list(), several = set && (set.each !== 1 || set.both);
     sides = set && pages.length ? makePlan(pages, doc.size, set) : [];
     $('preview-view').hidden = !several;
@@ -458,6 +515,8 @@
       if (pages.length && set.booklet && !set.bundle && sides.length > 24) say(sides.length / 2 + ' sheets folded together get thick. Bundles of 4 fold better.');
       if (pages.length && set.booklet && set.bundle > 10 && sides.length > 20) say('Bundles of more than 10 sheets are hard to fold flat on normal paper.');
       if (set.mini && sides.length > 1) about = 'A mini book holds 8 pages, so this makes ' + sides.length + ' of them, one per sheet.';
+      if (set.bare && sides.length && (keptPictures || pages.some(doc.picture))) say('Pages without text, like photos and scans, keep their pictures.');
+      if (set.light && sides.length && !grid.classList.contains('gray')) say('Lighter black text can use some color ink too. Black & white saves the most.');
       if (set.poster && sides.length) {
         const {w, h} = sides[0].pages[0];
         about = 'The finished poster is ' + Math.round(w / MM / 10) + ' × ' + Math.round(h / MM / 10) + ' cm.' +
@@ -513,7 +572,8 @@
   }
   /* Settings this browser remembers for each printer: the last ones used, and presets people saved. */
   const CHOICES = ['color', 'paper', 'layout', 'bundle', 'space', 'poster', 'photo', 'many', 'sides', 'batch', 'scale', 'percent', 'orient', 'order',
-                   'holes', 'type', 'quality', 'tray', 'copies_order', 'bundle_n', 'batch_n'], TICKS = ['borderless', 'cut', 'lines', 'reverse', 'rtl', 'skip'];
+                   'holes', 'type', 'quality', 'tray', 'copies_order', 'bundle_n', 'batch_n', 'light'],
+    TICKS = ['borderless', 'cut', 'lines', 'reverse', 'rtl', 'skip', 'black', 'bare'];
   const NUMBERS = ['percent', 'bundle_n', 'batch_n'], preset = $('preset'), usual = {};
   for (const n of CHOICES) usual[n] = NUMBERS.includes(n) ? fields[n].defaultValue : (fields[n].options[0] || {}).value;
   for (const n of TICKS) usual[n] = fields[n].defaultChecked;
@@ -543,6 +603,7 @@
     add('normal', 'Printer defaults');
     const quick = find('quality', ...FAST);
     if (quick || printer.color) add('draft', (quick ? 'Draft' : '') + (quick && printer.color ? ', black & white' : printer.color ? 'Black & white' : ''));
+    add('ink', 'Save ink' + (printer.color ? ', black & white' : ''));
     if (printer.color && find('quality', /photo/i, /best|high/i)) add('photo', 'Photo');
     const mine = Object.keys(own());
     if (mine.length) {
@@ -567,6 +628,7 @@
   function applyPreset(name) {
     apply(name === 'last' ? last() || {} : name.startsWith('own:') ? own()[name.slice(4)] || {}
       : name === 'draft' ? {quality: find('quality', ...FAST) || undefined, color: printer.color ? 'monochrome' : ''}
+      : name === 'ink' ? {light: '25', black: true, color: printer.color ? 'monochrome' : ''}
       : name === 'photo' ? {quality: find('quality', /photo/i, /best|high/i), type: find('type', /photo paper/i, /photo/i, /gloss/i) || undefined, color: 'color'} : {});
     presets(name);
     touched = false;
@@ -642,14 +704,14 @@
   }
   /* Phones: the settings folded into one line. CSS decides from which width on that applies. */
   const setLine = $('set-line'), column = form.querySelector('.print-set');
-  const SHOWN = ['color', 'paper', 'sides', 'layout'];
+  const SHOWN = ['color', 'paper', 'sides', 'layout', 'quality', 'light'];
   function brief() {
     const said = name => fields[name].selectedOptions[0].textContent, copies = +fields.copies.value || 1;
     const all = [fields.printer.selectedOptions[0].dataset.name, copies + (copies === 1 ? ' copy' : ' copies'),
       fields.color.value ? said('color') : !printer ? '' : printer.color && !printer.gray ? 'Color' : 'Black & white'];
     if (printer) {
       const start = normal(), changed = n => !fields[n].disabled && !fields[n].closest('[hidden]') && String(fields[n].type === 'checkbox' ? fields[n].checked : fields[n].value) !== String(start[n]);
-      all.push(said('paper'), fields.layout.value !== '1' ? said('layout').split(',')[0] : '',
+      all.push(changed('quality') ? said('quality') : '', changed('light') ? said('light') : '', said('paper'), fields.layout.value !== '1' ? said('layout').split(',')[0] : '',
         fields.sides.closest('[hidden]') ? '' : fields.sides.value === 'one-sided' ? 'One side' : 'Both sides', fields.pages.value.trim() ? 'Pages ' + fields.pages.value.trim() : '');
       const others = [...CHOICES, ...TICKS].filter(n => !SHOWN.includes(n) && !n.endsWith('_n') && changed(n)).length;
       if (others) all.push('+ ' + others + ' more');
@@ -763,11 +825,11 @@
     const before = !!doc, all = [null];
     change();
     forget();
-    drawn.clear(); pixelsUsed = 0; lastPick = 0;
+    drawn.clear(); pixelsUsed = 0; lastPick = 0; keptPictures = false;
     for (const p of parts) if (p.doc) for (let n = 1; n <= p.doc.count; n++) all.push([p, n]);
     doc = all.length < 2 ? null : {
       count: all.length - 1, part: n => all[n][0], number: n => all[n][1], size: n => all[n][0].doc.size(all[n][1]),
-      draw: (n, pixels) => all[n][0].doc.draw(all[n][1], pixels), picture: n => !!all[n][0].doc.isPicture,
+      draw: (n, pixels, look) => all[n][0].doc.draw(all[n][1], pixels, look), picture: n => !!all[n][0].doc.isPicture,
     };
     if (view.open) view.close();
     showFiles();
@@ -1017,7 +1079,7 @@
 
   const round = x => Math.round(x * 1000) / 1000;
   function planText(part, set, over) {
-    return JSON.stringify({lines: set.lines, sides: part.map(s => ({turned: s.turned, over: !!over, pages: s.pages.map(p =>
+    return JSON.stringify({lines: set.lines, light: set.light, black: set.black, bare: set.bare, sides: part.map(s => ({turned: s.turned, over: !!over, pages: s.pages.map(p =>
       [p.n, p.turn, round(p.x), round(p.y), round(p.w), round(p.h), round(p.clip.x), round(p.clip.y), round(p.clip.w), round(p.clip.h)]),
       marks: s.marks.map(m => m.map(round))}))});
   }

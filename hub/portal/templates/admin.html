@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_status.html" import device_link %}
-{% from "_printer_live.html" import status_cell, button, care_pill, care_state with context %}
+{% from "_printer_live.html" import status_cell, button, care_pill, care_state, pages_pill, pages_state with context %}
 {% block title %}Admin · {{ hub_name }}{% endblock %}
 {% block content %}
 {% if not env.usb_bus %}
@@ -96,6 +96,22 @@
             <button name="do" value="save">Save</button>
             <button class="secondary" name="do" value="now" formnovalidate title="Uses the saved settings">Print one now</button>
           </div>
+        </form>
+      </div></details>
+      {% set k = p.pages %}
+      <details class="fold care" id="pages-{{ p.name }}" {{ 'open' if k.due }}><summary>Pages printed
+        <span class="pill" data-live="pages" data-printer="{{ p.name }}">{{ pages_pill(k) }}</span></summary>
+      <div>
+        <p class="muted small" style="margin-top:0">Every printed side counts, also from other computers and phones. Two sides on one sheet are 2 pages.</p>
+        <div data-live="counted" data-printer="{{ p.name }}">{{ pages_state(p) }}</div>
+        <form method="post" action="{{ url_for('admin_printer_pages', name=p.name) }}">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <div class="checks"><label><input type="checkbox" name="remind" value="1" {{ 'checked' if k.every }}> Remind me to check the ink or toner</label></div>
+          <label for="every-pages-{{ p.name }}">After this many pages</label>
+          <input id="every-pages-{{ p.name }}" type="number" name="every" min="10" max="100000" inputmode="numeric" value="{{ k.every or 1000 }}" style="max-width:200px">
+          <p class="muted small">Useful for ink tanks that don't report how full they are. The hub counts pages, it can't measure ink: a photo uses far
+            more than a letter. Pick a number well below what a refill usually lasts.</p>
+          <div class="actions"><button name="do" value="save">Save</button></div>
         </form>
       </div></details>
     </td></tr>{% endif %}

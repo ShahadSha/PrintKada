@@ -56,6 +56,8 @@ On the **Print** page:
   prints the backs. You can close the page in between and continue later. See [Booklets and printing on both sides](#booklets-and-printing-on-both-sides).
 - **Stop and continue**: stop a print job after a paper jam or when something looks wrong, say which page was the last good one, and
   print only the rest. See [Stopping a print job and printing the rest](#stopping-a-print-job-and-printing-the-rest).
+- **Save ink or toner**: print lighter, put colored text in black, or leave out pictures. The preview shows the result. See
+  [Saving ink](#saving-ink).
 - **Easier uploads**: drop a file anywhere on the page, see the upload progress, and cancel it. If something goes wrong, your
   file and settings stay filled in.
 - **Print queue at the top**: what is printing or waiting, with a *Cancel* button, updated by itself and without losing the file
@@ -68,7 +70,7 @@ On the **Print** page:
 On the **Scan** page:
 
 - **Scan with your phone**, no scanner needed: photograph the pages, and the hub straightens them, removes shadows and saves
-  one PDF. See [Scan with your phone](#scan-with-your-phone).
+  one PDF. You can search and copy the text in it. See [Scan with your phone](#scan-with-your-phone).
 - **Scanner or phone**: both are on the Scan page. Your saved scans are listed there too when no scanner is turned on.
 
 On the **Admin** page:
@@ -80,6 +82,8 @@ Under **Admin → Printers**:
 - **Nozzle care for inkjets**: prints a small color page on a schedule, so a printer that sits unused doesn't clog. Off
   until you turn it on. It can reuse one sheet up to 12 times. See
   [Keeping inkjet nozzles from clogging](#keeping-inkjet-nozzles-from-clogging).
+- **Pages printed**: how many pages each printer printed per month, with a reminder to check the ink. See
+  [Counting pages](#counting-pages).
 - **Self test page** and **Clean print heads** buttons, for printers whose driver supports them.
 - **Printer status that updates by itself**, without reloading the page, here and on the Home and Print pages. A printer that's
   switched off shows as *Offline* (network printers, and USB printers the hub can recognize on the bus).
@@ -138,6 +142,7 @@ PrintScan Hub mostly wires together existing open-source projects. Many thanks t
 | [LibreOffice](https://www.libreoffice.org/) | Printing Word/Excel/PowerPoint files (converted to PDF) |
 | [PDF.js](https://mozilla.github.io/pdf.js/) | Draws the preview on the Print page, in the browser |
 | [pikepdf](https://github.com/pikepdf/pikepdf) and [qpdf](https://qpdf.sourceforge.io/) | Put the pages on sheets as the preview shows them |
+| [Tesseract](https://github.com/tesseract-ocr/tesseract) | Reads the text in phone scans |
 | [Avahi](https://avahi.org/) | Bonjour/mDNS so printers and scanners can be discovered |
 | [vsftpd](https://security.appspot.com/vsftpd.html), [Samba](https://www.samba.org/) | The scan inbox (Scan to FTP / network folder) |
 | [Debian](https://www.debian.org/), [Alpine Linux](https://alpinelinux.org/), [Docker Compose](https://docs.docker.com/compose/) | Base images and running everything together |
@@ -335,6 +340,38 @@ Printers stack paper differently, so try it with 3 or 4 pages first. If the back
 
 For real bookbinding (sewing marks, cutting lines, sheets folded more than once), prepare the PDF with
 [bookbinder-js](https://momijizukamori.github.io/bookbinder-js/) and print the result here with *Size on paper* → *Actual size*.
+
+### Saving ink
+
+On the **Print** page, choose *Settings* → **Save ink**, or set it yourself:
+
+| Setting | What it does |
+|---|---|
+| **Save ink** | *Lighter* or *Much lighter* prints everything paler |
+| **Colored text in black** (More options) | Light text stays as it is, because it's probably on a dark background |
+| **Leave out pictures** (More options) | Pages without text, like photos and scans, keep their pictures, or they would be empty |
+
+**Combine *Lighter* with *Black & white*.** The *Save ink* preset does that. In color, many inkjets mix the paler black partly from
+their color inks. For comparison, the ink an Epson L130 driver used in a test (counted in drops, so only a rough guide):
+
+| | Page with pictures | Letter |
+|---|---|---|
+| Normal | 100% | 100% |
+| Lighter, in color | 53% | 81%, most of it color ink |
+| *Save ink* preset (lighter, black & white, colored text in black) | 18% | 39% |
+
+This needs a printer with a driver on the hub, and a browser that shows the preview.
+
+### Counting pages
+
+**Admin → Printers → Pages printed** shows how many pages a printer printed each month, also from other computers and phones. Every
+printed side counts as a page. The Home page shows the current month.
+
+Many ink tank printers can't tell how much ink is left. For those, tick **Remind me to check the ink or toner** and choose a number of
+pages. The Home page then tells you when it's time to look. Press **I refilled it** after filling the ink, and the hub counts from there.
+It's only a reminder: the hub counts pages, it can't measure ink, and a photo uses far more than a letter.
+
+Counting starts when you update to this version. Deleting a printer deletes its count.
 
 ### Keeping inkjet nozzles from clogging
 
@@ -594,6 +631,11 @@ used last time (but one copy), and you can change them before you press *Print*.
 The PDF is saved with your other scans, shared or private, as you choose. All the work on the pictures happens in the phone's
 browser: the hub only gets the finished pages, and never the original photos.
 
+**Searchable text:** choose the language of the pages, and you can search the PDF and copy its text. The hub reads the text itself while
+it saves, so nothing goes to the internet. It takes a few seconds per page. In a very long scan, the last pages may stay without text.
+Printed text works well, handwriting usually doesn't. Choose *Off* to save faster. For other languages, set `OCR_LANGUAGES` in `.env` and
+rebuild.
+
 **The live camera needs `https://`.** Browsers only allow it there. With it you see the outline of the paper while you aim, and
 take one page after another. With plain `http://` the page opens the phone's own camera app instead, one photo at a time.
 Everything else is the same.
@@ -737,7 +779,7 @@ Your printers (`data/cups`), accounts and schedules (`data/portal`) and waiting 
 
 - printers, with their drivers' settings and `cupsd.conf`
 - the drivers you added under *Admin → Printers*
-- accounts, nozzle care schedules and which scanners people see
+- accounts, nozzle care schedules, page counts and which scanners people see
 - who owns which private scan (not the scans themselves)
 
 **Restoring replaces the printers and nozzle care schedules.** Accounts in the backup are added or get their old password back;
@@ -789,7 +831,7 @@ nozzle care schedules.
   names of its own last 6 jobs in its session cookie.
 - Don't expose ports 80/631 (or the inbox's FTP ports) to the internet.
 - To shrink the image by ~400 MB, set `INSTALL_OFFICE=false` in `.env` and rebuild.
-  Office files then have to be saved as PDF before uploading.
+  Office files then have to be saved as PDF before uploading. `OCR_LANGUAGES=none` leaves out the text recognition for phone scans.
 
 ## Help: terms explained
 

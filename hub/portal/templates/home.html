@@ -3,6 +3,8 @@
 {% block content %}
 {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
 {% for name in care_reminders %}<div class="flash warn">{{ name }} prints its nozzle care page soon. Load the part-used sheet the same way round as last time to save paper.</div>{% endfor %}
+{% for name, n in refills %}<div class="flash warn">{{ name }} has printed {{ '{:,}'.format(n) }} pages since the last refill. Check the ink or toner, then tell the hub under
+  <a href="{{ url_for('admin') }}#printers">Admin → Printers</a>.</div>{% endfor %}
 
 <div class="tiles">
   <a class="tile" href="{{ url_for('print_page') }}">

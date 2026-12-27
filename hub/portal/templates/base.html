@@ -159,6 +159,7 @@
     .print-set select, .print-set input[type=text], .print-set input[type=number] { min-width:0; }
     #set-all :is(input, select, button, summary), .set-line { scroll-margin-bottom:150px; }      /* not behind the Print button when moving there with the keyboard */
     .print-set .pair { display:grid; grid-template-columns:5.5rem minmax(0,1fr); gap:0 12px; }
+    .print-set .pair.even { grid-template-columns:repeat(2, minmax(0,1fr)); } .print-set .pair.even:has(> [hidden]) { grid-template-columns:1fr; }
     .set-line { display:none; }
     .print-go { margin-top:18px; } .print-go .primary-action { margin-top:0; } .print-go .flash { margin:0 0 8px; font-size:14px; } .keep-line { margin-top:16px; }
     .recent { margin-top:16px; } .recent ul { list-style:none; margin:6px 0 8px; padding:0; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
@@ -298,6 +299,7 @@
     details.menu > div button { width:100%; text-align:left; border-color:transparent; padding:8px 10px; color:var(--text); }
     details.menu > div button:hover { background:var(--bg); }
     details.menu > div button.danger { color:var(--err); }
+    .counted { max-width:340px; } .counted div { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--line); }
     /* Collapsible panel: bordered box, full-width clickable header, turning arrow. */
     details.fold { border:1px solid var(--line); border-radius:8px; background:var(--card); }
     details.fold > summary { list-style:none; display:flex; align-items:center; gap:10px;

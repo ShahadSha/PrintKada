@@ -50,3 +50,20 @@
   <p class="small">{% if k.last_print_str %}Last printed: {{ k.last_print_str }}. {% endif %}{% if k.last_care_str %}Last care page: {{ k.last_care_str }}. {% endif %}
     {%- if k.next_part > 1 %}Next page uses space {{ k.next_part }} of {{ k.parts }} on the same sheet. {{ button(url, 'Start a new sheet', 'newsheet') }}{% endif %}</p>
 {%- endmacro %}
+
+{% macro pages_pill(k) -%}
+  {% if k.due %}check the ink{% else %}{{ '{:,}'.format(k.now) }} this month{% endif %}
+{%- endmacro %}
+
+{% macro pages_state(p) -%}
+  {% set k = p.pages %}{% set url = url_for('admin_printer_pages', name=p.name) %}
+  {% if k.due %}<div class="care-step"><strong>Check the ink or toner</strong>
+    <p class="small muted">{{ '{:,}'.format(k.since) }} pages were printed {{ 'since the last refill' if k.refilled else 'since the hub started counting' }}.</p>
+    <div class="actions">{{ button(url, 'I refilled it', 'refilled', '') }}{{ button(url, 'There is enough left', 'later') }}</div></div>{% endif %}
+  {% if k.months %}<div class="counted">
+    {% for name, n in k.months %}<div><span>{{ name }}</span><strong>{{ '{:,}'.format(n) }}</strong></div>{% endfor %}</div>
+  <p class="small">{{ '{:,}'.format(k.total) }} in total since {{ k.first }}{% if k.older %}; the list shows the newest {{ k.months|length }} months{% endif %}.
+    {% if k.refilled %}{{ '{:,}'.format(k.since) }} since the refill on {{ k.refilled_str }}.{% endif %}</p>
+  {% if not k.due %}<div class="actions">{{ button(url, 'I refilled it', 'refilled') }}<span class="muted small">Press this after filling the ink. The hub counts from there.</span></div>{% endif %}
+  {% else %}<p class="small">Nothing counted yet.</p>{% endif %}
+{%- endmacro %}

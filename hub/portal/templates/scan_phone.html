@@ -72,6 +72,11 @@
           <option value="auto">Automatic</option><option value="a4">A4</option><option value="letter">Letter</option>
           <option value="card">ID card, real size</option>
         </select></div>
+      {% if languages %}<div><label for="ph-text">Searchable text</label>
+        <select id="ph-text">
+          <option value="">Off</option>
+          {% for code, name, short in languages %}<option value="{{ code }}" data-short="{{ short }}">{{ name }}</option>{% endfor %}
+        </select></div>{% endif %}
       <div><label for="ph-name">File name</label><input type="text" id="ph-name" maxlength="100" autocomplete="off"></div>
       <div><label for="ph-who">Who can see it</label>
         <select id="ph-who">
@@ -108,5 +113,5 @@
     <button type="button" id="ph-find">Find edges</button><button type="button" id="ph-whole">Whole photo</button><button type="button" id="ph-turn">Turn ⟳</button>
   </div></div>
 </dialog>
-<script src="{{ url_for('static', filename='scan-phone.js') }}"></script>
+<script src="{{ url_for('static', filename='scan-phone.js', v=script_version) }}"></script>
 {% endblock %}

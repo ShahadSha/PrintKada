@@ -402,6 +402,14 @@
     $(id).addEventListener('change', () => { try { localStorage.setItem(key, $(id).value); } catch (e) { /* no storage */ } pages.forEach(render); });
   };
   remember('ph-look', 'psh_scan_look'); $('ph-paper').addEventListener('change', () => pages.forEach(render));
+  const lang = $('ph-text');                         // the language of the text; the hub reads it while it saves
+  if (lang) {
+    const own = [...lang.options].find(o => o.dataset.short && (navigator.languages || [navigator.language]).some(l => (l || '').split('-')[0] === o.dataset.short));
+    let before = null;
+    try { before = localStorage.getItem('psh_scan_text'); } catch (e) { /* no storage */ }
+    lang.value = [...lang.options].some(o => o.value === before) ? before : (own || lang.options[1]).value;
+    lang.addEventListener('change', () => { try { localStorage.setItem('psh_scan_text', lang.value); } catch (e) { /* no storage */ } });
+  }
   const now = new Date(), two = n => String(n).padStart(2, '0');
   $('ph-name').value = `Scan ${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}.${two(now.getMinutes())}`;
   const keep = () => { $('ph-keep').hidden = $('ph-who').value !== 'private' || !$('ph-keep').textContent.trim(); };
@@ -412,11 +420,11 @@
   function send() {
     return new Promise((yes, no) => {
       const form = new FormData(), r = new XMLHttpRequest();
-      form.append('csrf', csrf); form.append('name', $('ph-name').value); form.append('who', $('ph-who').value);
+      form.append('csrf', csrf); form.append('name', $('ph-name').value); form.append('who', $('ph-who').value); form.append('text', lang ? lang.value : '');
       form.append('sizes', JSON.stringify(pages.map(p => p.mm.map(x => Math.round(x * 100) / 100))));
       pages.forEach((p, i) => form.append('page', p.out, i + 1 + '.jpg'));
       r.open('POST', root.dataset.save);
-      r.upload.onprogress = e => { if (e.lengthComputable) $('ph-save').textContent = e.loaded < e.total ? 'Sending ' + Math.floor(100 * e.loaded / e.total) + '%' : 'Making the PDF…'; };
+      r.upload.onprogress = e => { if (e.lengthComputable) $('ph-save').textContent = e.loaded < e.total ? 'Sending ' + Math.floor(100 * e.loaded / e.total) + '%' : lang && lang.value ? 'Reading the text…' : 'Making the PDF…'; };
       r.onload = () => { let d = null; try { d = JSON.parse(r.responseText); } catch (e) { /* an error page */ } yes({status: r.status, d}); };
       r.onerror = r.ontimeout = () => no(new Error('network'));
       r.send(form);

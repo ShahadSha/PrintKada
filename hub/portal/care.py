@@ -308,16 +308,17 @@ def check(c, now=None):
     return sent
 
 
-def start(connect):
-    """Run check() in the background, in only one of the gunicorn workers."""
+def start(connect, *also):
+    """Run check() in the background, in only one of the gunicorn workers. also: more to do each time."""
     def loop():
         lock = open(os.path.join(os.path.dirname(store.DB_PATH), "care.lock"), "w")
         fcntl.flock(lock, fcntl.LOCK_EX)     # waits; taken over if the other worker dies
         while True:
-            try:
-                check(connect())
-            except Exception as e:           # CUPS restarting, for example: try again next time
-                print(f"[portal] nozzle care check failed: {e}", flush=True)
+            for work in (check, *also):
+                try:
+                    work(connect())
+                except Exception as e:       # CUPS restarting, for example: try again next time
+                    print(f"[portal] {work.__module__}.{work.__name__} failed: {e}", flush=True)
             time.sleep(CHECK_EVERY)
     threading.Thread(target=loop, daemon=True).start()
 

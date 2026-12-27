@@ -14,6 +14,7 @@ services:
       dockerfile: hub/Dockerfile
       args:
         INSTALL_OFFICE: ${INSTALL_OFFICE:-true}
+        OCR_LANGUAGES: ${OCR_LANGUAGES:-}
     image: printscan-hub:local
     container_name: printscan-hub
     restart: unless-stopped

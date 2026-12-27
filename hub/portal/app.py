@@ -29,6 +29,7 @@ from werkzeug.utils import secure_filename
 
 import backup
 import care
+import counter
 import phonescan
 import recent
 import scanproxy
@@ -144,6 +145,7 @@ app.config.update(SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_HTTPONLY=True,
 NEW_INSTALL = not os.path.exists(store.DB_PATH)
 store.init()
 care.init()
+counter.init()
 app.register_blueprint(scanproxy.bp)
 app.register_blueprint(scanview.bp)
 app.register_blueprint(phonescan.bp)
@@ -870,7 +872,7 @@ def list_printers(details=True, include_disabled=True):
         default = c.getDefault()
     except cups.IPPError:
         default = None
-    out = []
+    out, printed = [], counter.this_month()
     for name, a in sorted(printers.items()):
         disabled = is_rejecting(a)
         message = a.get("printer-state-message", "")
@@ -901,7 +903,7 @@ def list_printers(details=True, include_disabled=True):
             "accepting": not disabled,
             "disabled": disabled,
             "shared": a.get("printer-is-shared", True),
-            "default": name == default,
+            "default": name == default, "month": printed.get(name),
         })
     return out
 
@@ -1115,7 +1117,7 @@ def _warm_ppds():
 
 
 threading.Thread(target=_warm_ppds, daemon=True).start()
-care.start(conn)
+care.start(conn, counter.refresh)
 uploads.start(turns.sweep, sent.sweep, recent.sweep)
 
 
@@ -1172,7 +1174,8 @@ def index():
     except (RuntimeError, cups.IPPError) as e:
         printers, err = [], f"Cannot reach CUPS: {e}"
     reminders = [p["name"] for p in printers if care.view(care.get(p["name"]))["load_sheet"]]
-    return render_template("home.html", printers=printers, error=err, scanners=list_scanners(),
+    refills = [(p["name"], v["since"]) for p in printers if (v := counter.view(p["name"]))["due"]]
+    return render_template("home.html", refills=refills, printers=printers, error=err, scanners=list_scanners(),
                            queue=queue_now(printers) if printers else [], live_version=script_time("live.js"),
                            care_reminders=reminders)
 
@@ -2130,6 +2133,7 @@ def admin_printers():
     try:
         c = conn()
         care.refresh(c)
+        counter.refresh(c)
         for a in c.getJobs(which_jobs="not-completed", requested_attributes=["job-id", "job-printer-uri"]).values():
             name = a.get("job-printer-uri", "").rsplit("/", 1)[-1]
             queued[name] = queued.get(name, 0) + 1
@@ -2137,6 +2141,7 @@ def admin_printers():
         pass                                 # shows what was known at the last check
     for p in printers:
         p["care"], p["jobs"] = care.view(care.get(p["name"])), queued.get(p["name"], 0)
+        p["pages"] = counter.view(p["name"])
     return printers
 
 
@@ -2151,7 +2156,8 @@ def admin_printers_live():
     live = app.jinja_env.get_template("_printer_live.html").make_module(
         {"csrf_token": csrf_token, "url_for": url_for})
     return {"printers": {p["name"]: {"status": live.status_cell(p), "pill": live.care_pill(p["care"]),
-                                     "care": live.care_state(p)} for p in printers}}
+                                     "care": live.care_state(p), "pages": live.pages_pill(p["pages"]),
+                                     "counted": live.pages_state(p)} for p in printers}}
 
 
 @app.get("/admin")
@@ -2310,6 +2316,7 @@ def admin_printer_action(name, action):
         if action == "delete":
             c.deletePrinter(name)
             care.forget(name)
+            counter.forget(name)
             flash(f"Removed {name}.", "ok")
         elif action == "default":
             c.setDefault(name)
@@ -2382,6 +2389,35 @@ def admin_printer_care(name):
         flash(str(e), "error")
     except RuntimeError as e:
         flash(f"Couldn't print on {name}: {e}", "error")
+    return redirect(url_for("admin") + "#printers")
+
+
+@app.post("/admin/printers/<name>/pages")
+@require_admin
+def admin_printer_pages(name):
+    """The page counter: when to be reminded of the ink, and that it was refilled."""
+    if not NAME_RE.match(name) or name not in conn().getPrinters():
+        abort(404)
+    do = request.form.get("do", "save")
+    if do == "refilled":
+        counter.refresh(conn())              # pages that finished a moment ago used the old ink
+        counter.refilled(name)
+        flash(f"Counting the pages of {name} from the start again.", "ok")
+    elif do == "later":
+        counter.later(name)
+        flash("OK, you'll be reminded again a bit later.", "ok")
+    elif not request.form.get("remind"):
+        counter.save(name, 0)
+        flash(f"No ink reminder for {name}.", "ok")
+    else:
+        try:
+            every = int(request.form.get("every", ""))
+            if not 10 <= every <= counter.MOST:
+                raise ValueError
+            counter.save(name, every)
+            flash(f"The hub reminds you after {every:,} pages on {name}.", "ok")
+        except ValueError:
+            flash(f"Enter a number of pages from 10 to {counter.MOST:,}.", "error")
     return redirect(url_for("admin") + "#printers")
 
 

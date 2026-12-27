@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import time
+from functools import lru_cache
 
 from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, url_for
 
@@ -22,6 +23,10 @@ import uploads
 from scanproxy import SCANS_DIR
 
 MAX_PAGES = 60
+# Languages the hub can read (Dockerfile, OCR_LANGUAGES): their own names, and what browsers call them.
+LANGUAGES = {"eng": ("English", "en"), "ara": ("العربية", "ar"), "deu": ("Deutsch", "de"), "spa": ("Español", "es"), "fra": ("Français", "fr"),
+             "hin": ("हिन्दी", "hi"), "ita": ("Italiano", "it"), "nld": ("Nederlands", "nl"), "pol": ("Polski", "pl"), "por": ("Português", "pt"),
+             "rus": ("Русский", "ru"), "tur": ("Türkçe", "tr"), "chi_sim": ("简体中文", "zh"), "jpn": ("日本語", "ja")}
 LISTED = (".pdf", ".zip", ".jpg", ".jpeg", ".png", ".tif", ".tiff")      # what the viewer opens
 
 bp = Blueprint("phonescan", __name__)
@@ -31,10 +36,22 @@ class ScanProblem(Exception):
     """The message is shown to the user."""
 
 
+@lru_cache(maxsize=1)
+def languages():
+    """[(code, name, what browsers call it), …] of the languages whose text can be read."""
+    try:
+        said = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True, timeout=20).stdout.splitlines()[1:]
+    except (OSError, subprocess.TimeoutExpired):
+        return []                                               # built without it
+    codes = [c for c in (line.strip() for line in said) if re.fullmatch(r"[a-z]{3}(_[a-z]+)*", c) and c != "osd"]
+    return sorted(((c, *LANGUAGES.get(c, (c, ""))) for c in codes), key=lambda x: (x[0] != "eng", x[0] not in LANGUAGES, x[1].lower()))
+
+
 @bp.get("/scan/phone")
 def phone():
     scanproxy.touch()
-    return render_template("scan_phone.html", files=scanproxy.status(), max_pages=MAX_PAGES)
+    return render_template("scan_phone.html", files=scanproxy.status(), max_pages=MAX_PAGES, languages=languages(),
+                           script_version=int(os.path.getmtime(os.path.join(os.path.dirname(__file__), "static", "scan-phone.js"))))
 
 
 def clean_name(name):
@@ -106,6 +123,9 @@ def _save():
         raise ScanProblem("There are no pages to save.")
     if len(pages) > MAX_PAGES:
         raise ScanProblem(f"One file can have up to {MAX_PAGES} pages.")
+    language = request.form.get("text", "")
+    if language not in [code for code, *_ in languages()]:
+        language = ""
     _, folder = uploads.new_folder()
     try:
         for i, page in enumerate(pages):
@@ -114,7 +134,7 @@ def _save():
             path.chmod(0o644)
         target = folder / "scan.pdf"
         try:
-            made = uploads.run(sys.executable, "-I", sheets.__file__, "photos", folder, json.dumps(sizes), target, timeout=180)
+            made = uploads.run(sys.executable, "-I", sheets.__file__, "photos", folder, json.dumps(sizes), target, language, timeout=240)
         except subprocess.TimeoutExpired:
             raise ScanProblem("Making the PDF took too long. Try fewer pages at a time.")
         if made.returncode or not target.is_file():
@@ -122,6 +142,10 @@ def _save():
             print(f"[portal] sheets.py photos failed: {error[-2000:]}", flush=True)
             told = re.search(r"^SHEETS: (.+)", error, re.M)
             raise ScanProblem(told.group(1) if told else "The hub couldn't make a PDF of these pages.")
+        try:
+            read, with_text = json.loads(made.stdout)
+        except ValueError:
+            read, with_text = 0, 0
         private = request.form.get("who") == "private"
         owner = scanproxy.owner_key() if private else None
         name = put_in_scans(str(target), clean_name(request.form.get("name")), owner)
@@ -132,7 +156,10 @@ def _save():
     many = f"{len(pages)} pages" if len(pages) > 1 else "1 page"
     seen = "Everyone on the network can see it." if not private else \
         "Only you can see it." if scanproxy.current_user() else "Only this browser can see it."
-    return url_for("scanview.view", f=name, saved=f"Saved {many}. {seen}")
+    text = "" if not language else "The hub couldn't read the text, so it can't be searched." if not read else \
+        "No text was found in it." if not with_text and read == len(pages) else "You can search and copy its text." if read == len(pages) else \
+        f"It's a long scan, so only the text on {read} of the pages can be searched."
+    return url_for("scanview.view", f=name, saved=" ".join(x for x in (f"Saved {many}.", text, seen) if x))
 
 
 # ------------------------------------------------- the list without a scanner ---

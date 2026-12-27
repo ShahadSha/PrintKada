@@ -38,6 +38,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
        fi \
     && rm -rf /var/lib/apt/lists/*
 
+# Reads the text in phone scans, so it can be searched and copied. OCR_LANGUAGES: Tesseract's codes, or "none".
+ARG OCR_LANGUAGES=""
+RUN langs="${OCR_LANGUAGES:-eng ara chi_sim deu fra hin ita jpn nld pol por rus spa tur}"; \
+    if [ "$langs" != "none" ]; then \
+      apt-get update && apt-get install -y --no-install-recommends tesseract-ocr \
+        $(for l in $langs; do printf 'tesseract-ocr-%s ' "$l" | tr _ -; done) \
+      && rm -rf /var/lib/apt/lists/* ; \
+    fi
+
 # Our default CUPS config; seeded into the /etc/cups volume on first start.
 COPY hub/cupsd.conf /etc/cups/cupsd.conf
 RUN sed -i 's/^#\?\s*SystemGroup.*/SystemGroup lpadmin root/' /etc/cups/cups-files.conf \
