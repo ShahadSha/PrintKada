@@ -3,6 +3,7 @@
 Public:  upload a file from any browser and print it (no drivers on the client).
 Admin:   add/remove printers, discover devices, install drivers.
 """
+import fcntl
 import hashlib
 import hmac
 import json
@@ -23,7 +24,7 @@ from pathlib import Path
 
 import cups
 import requests
-from flask import (Flask, Response, abort, flash, get_flashed_messages, redirect,
+from flask import (Flask, Response, abort, flash, get_flashed_messages, has_request_context, redirect,
                    render_template, request, send_file, session, url_for)
 from werkzeug.utils import secure_filename
 
@@ -151,7 +152,7 @@ app.register_blueprint(scanview.bp)
 app.register_blueprint(phonescan.bp)
 
 _cups_user_lock = threading.Lock()
-_ppd_cache = {"at": 0.0, "data": {}}
+DRIVER_LIST = "/run/printscan-drivers"        # "name<tab>model" lines, see get_ppds()
 
 
 # ---------------------------------------------------------------- helpers ---
@@ -176,6 +177,19 @@ def csrf_token():
 
 
 app.jinja_env.globals["csrf_token"] = csrf_token
+
+
+@app.url_defaults
+def script_versions(endpoint, values):
+    """Scripts and icons get the time they were changed in their address, so browsers can keep them until then."""
+    if endpoint == "static" and values.get("filename", "").endswith((".js", ".svg", ".png")):
+        try:
+            values.setdefault("v", int(os.path.getmtime(os.path.join(app.static_folder, values["filename"]))))
+        except OSError:
+            pass
+
+
+app.get_send_file_max_age = lambda name: 365 * 86400 if has_request_context() and request.args.get("v") else None
 
 
 def upload_limit_mb():
@@ -1046,15 +1060,43 @@ def probe_host(host):
 
 def run_hub_driver(*args, timeout=900):
     p = subprocess.run(["hub-driver", *args], capture_output=True, text=True, timeout=timeout)
-    _ppd_cache["at"] = 0  # driver list may have changed
+    Path(DRIVER_LIST).unlink(missing_ok=True)       # it may have changed
     return p.returncode, (p.stdout + p.stderr).strip()
 
 
 def get_ppds():
-    if time.time() - _ppd_cache["at"] > 600:
-        _ppd_cache["data"] = conn().getPPDs()
-        _ppd_cache["at"] = time.time()
-    return _ppd_cache["data"]
+    """(name, model) of every installed driver, one by one. There can be more than 20,000 and they're only needed to
+    add a printer, so they wait in a file that all workers share. A separate process asks CUPS, and gives the memory back."""
+    def saved():
+        try:
+            f = open(DRIVER_LIST)
+        except OSError:
+            return None
+        return f if time.time() - os.fstat(f.fileno()).st_mtime < 600 else f.close()
+    found = saved()
+    if not found:
+        with open(DRIVER_LIST + ".lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            found = saved()                         # another worker may just have done it
+            if not found:
+                try:
+                    p = subprocess.run([sys.executable, "-c", READ_PPDS, DRIVER_LIST], capture_output=True, text=True, timeout=120)
+                except subprocess.TimeoutExpired:
+                    raise RuntimeError("Reading the list of drivers took too long. Try again.")
+                found = saved()
+                if not found:
+                    raise RuntimeError((p.stderr.strip().splitlines() or ["The list of drivers can't be read."])[-1])
+    return (line.rstrip("\n").split("\t", 1) for line in found)
+
+
+READ_PPDS = """
+import cups, os, sys
+clean = lambda s: " ".join(s.split())
+with open(sys.argv[1] + ".new", "w") as f:
+    for name, a in cups.Connection().getPPDs().items():
+        f.write(name + "\\t" + clean(a.get("ppd-make-and-model") or name) + "\\n")
+os.replace(sys.argv[1] + ".new", sys.argv[1])
+"""
 
 
 def suggest_drivers(info, limit=12):
@@ -1070,15 +1112,15 @@ def suggest_drivers(info, limit=12):
     except (cups.IPPError, RuntimeError):
         return []
     hits = []
-    for name, a in ppds.items():
+    for name, model in ppds:
         if name in ("everywhere", "raw") or name.startswith("driverless"):
             continue                       # driverless/fax entries only work through IPP
-        text = (a.get("ppd-make-and-model", "") + " " + name).lower()
+        text = (model + " " + name).lower()
         if numbers and not all(re.search(rf"(?<![a-z0-9]){re.escape(n)}(?![a-z0-9])", text) for n in numbers):
             continue                       # the model number has to match as a whole word
         score = sum(w in text for w in words)
         if score >= max(2, len(words) // 2):
-            hits.append((-score, a.get("ppd-make-and-model", name), name))
+            hits.append((-score, model, name))
     hits.sort(key=lambda h: (h[0], h[1], _ppd_source_rank(h[2])))
     return dedupe_drivers([{"name": n, "model": m} for _, m, n in hits])[:limit]
 
@@ -1133,10 +1175,6 @@ def favicon():
     return redirect(url_for("static", filename="icon.svg"), code=301)
 
 
-def script_time(name):
-    return int(os.path.getmtime(os.path.join(app.static_folder, name)))
-
-
 def queue_now(printers, sent_shown=()):
     try:
         return print_queue(list_jobs(60), printers, {s["job"] for s in sent_shown})
@@ -1176,7 +1214,7 @@ def index():
     reminders = [p["name"] for p in printers if care.view(care.get(p["name"]))["load_sheet"]]
     refills = [(p["name"], v["since"]) for p in printers if (v := counter.view(p["name"]))["due"]]
     return render_template("home.html", refills=refills, printers=printers, error=err, scanners=list_scanners(),
-                           queue=queue_now(printers) if printers else [], live_version=script_time("live.js"),
+                           queue=queue_now(printers) if printers else [],
                            care_reminders=reminders)
 
 
@@ -1202,9 +1240,7 @@ def print_page():
     turned, cards = turn_views(), sent_views()       # sent_views() also forgets the jobs that are done
     return render_template("print.html", printers=printers, jobs=jobs, error=err,
                            scanners=list_scanners(), turns=turned, sent=cards, recent=recent_views(), keep_days=recent.keep_days(), queue=queue_now(printers, cards_shown()) if printers else [],
-                           accepted=sorted(ACCEPTED), max_files=MAX_FILES, has_office=HAS_OFFICE,
-                           script_version=script_time("print.js"), turn_version=script_time("turn.js"),
-                           stop_version=script_time("stop.js"), live_version=script_time("live.js"))
+                           accepted=sorted(ACCEPTED), max_files=MAX_FILES, has_office=HAS_OFFICE)
 
 
 @app.get("/scan")
@@ -2527,10 +2563,10 @@ def admin_driver_find():
         ppds = get_ppds()
     except (cups.IPPError, RuntimeError) as e:
         return {"results": [], "more": False, "error": str(e)}, 503
-    hits = [{"name": n, "model": a.get("ppd-make-and-model", n)}
-            for n, a in ppds.items()
+    hits = [{"name": n, "model": model}
+            for n, model in ppds
             if n not in ("raw", "everywhere") and not n.startswith("driverless")
-            and all(t in (a.get("ppd-make-and-model", "") + " " + n).lower() for t in terms)]
+            and all(t in (model + " " + n).lower() for t in terms)]
     hits.sort(key=lambda p: (p["model"].lower(), _ppd_source_rank(p["name"])))
     hits = dedupe_drivers(hits)
     return {"results": hits[:50], "more": len(hits) > 50}

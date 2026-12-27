@@ -62,8 +62,8 @@
   <div class="small" id="turn-others" hidden></div>
 </div>
 <script type="application/json" id="turn-config">{{ {"turns": turns, "url": url_for('print_turns'), "csrf": csrf_token()}|tojson }}</script>
-<script src="{{ url_for('static', filename='turn.js', v=turn_version) }}" defer></script>
-<script src="{{ url_for('static', filename='stop.js', v=stop_version) }}" defer></script>
+<script src="{{ url_for('static', filename='turn.js') }}" defer></script>
+<script src="{{ url_for('static', filename='stop.js') }}" defer></script>
 
 <div data-part="queue" aria-live="polite">{{ print_queue(queue) }}</div>
 
@@ -325,7 +325,7 @@
   </dialog>
   <script type="application/json" id="print-config">{{ {"accepted": accepted, "settings": url_for('printer_print_settings', printer='x')[:-1],
     "maxMb": max_mb, "maxFiles": max_files, "open": url_for('print_open'), "discard": url_for('print_discard'), "recent": recent, "recentUrl": url_for('print_recent'), "pdfjs": url_for('static', filename='pdfjs/')}|tojson }}</script>
-  <script src="{{ url_for('static', filename='print.js', v=script_version) }}" defer></script>
+  <script src="{{ url_for('static', filename='print.js') }}" defer></script>
   {% endif %}
 </div>
 
@@ -377,5 +377,5 @@
 {% endif %}
 
 <div data-part="recent">{{ recent_jobs(jobs[:15]) }}</div>
-{% if printers %}<script src="{{ url_for('static', filename='live.js', v=live_version) }}" data-url="{{ url_for('live', page='print') }}" defer></script>{% endif %}
+{% if printers %}<script src="{{ url_for('static', filename='live.js') }}" data-url="{{ url_for('live', page='print') }}" defer></script>{% endif %}
 {% endblock %}

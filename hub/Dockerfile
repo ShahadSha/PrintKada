@@ -72,7 +72,7 @@ RUN sed -i 's/\r$//' /usr/local/bin/hub-driver /entrypoint.sh \
 VOLUME ["/etc/cups", "/drivers"]
 EXPOSE 631 80
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
+HEALTHCHECK --interval=60s --timeout=5s --start-period=60s \
   CMD lpstat -r | grep -q "is running" && curl -fs "http://127.0.0.1:${PORTAL_PORT:-80}/healthz" >/dev/null || exit 1
 
 ENTRYPOINT ["/entrypoint.sh"]

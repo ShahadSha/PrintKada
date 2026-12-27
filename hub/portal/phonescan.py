@@ -50,8 +50,7 @@ def languages():
 @bp.get("/scan/phone")
 def phone():
     scanproxy.touch()
-    return render_template("scan_phone.html", files=scanproxy.status(), max_pages=MAX_PAGES, languages=languages(),
-                           script_version=int(os.path.getmtime(os.path.join(os.path.dirname(__file__), "static", "scan-phone.js"))))
+    return render_template("scan_phone.html", files=scanproxy.status(), max_pages=MAX_PAGES, languages=languages())
 
 
 def clean_name(name):

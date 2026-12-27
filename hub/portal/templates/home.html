@@ -85,5 +85,5 @@
   {% endif %}
 </div>
 {% endif %}
-{% if printers %}<script src="{{ url_for('static', filename='live.js', v=live_version) }}" data-url="{{ url_for('live') }}" defer></script>{% endif %}
+{% if printers %}<script src="{{ url_for('static', filename='live.js') }}" data-url="{{ url_for('live') }}" defer></script>{% endif %}
 {% endblock %}
