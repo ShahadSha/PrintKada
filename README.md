@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="hub/portal/static/icon.svg" alt="" width="88" />
+  <img src="hub/portal/static/icon.svg" alt="PrintKada logo: a shop awning over the Malayalam word kada" width="88" />
 </p>
 <h1 align="center">PrintKada</h1>
 <p align="center">
