@@ -152,7 +152,7 @@ app.register_blueprint(scanview.bp)
 app.register_blueprint(phonescan.bp)
 
 _cups_user_lock = threading.Lock()
-DRIVER_LIST = "/run/printscan-drivers"        # "name<tab>model" lines, see get_ppds()
+DRIVER_LIST = "/run/printkada-drivers"        # "name<tab>model" lines, see get_ppds()
 
 
 # ---------------------------------------------------------------- helpers ---

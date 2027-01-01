@@ -15,8 +15,8 @@ services:
       args:
         INSTALL_OFFICE: ${INSTALL_OFFICE:-true}
         OCR_LANGUAGES: ${OCR_LANGUAGES:-}
-    image: printscan-hub:local
-    container_name: printscan-hub
+    image: printkada:local
+    container_name: printkada
     restart: unless-stopped
     network_mode: host
     privileged: true          # USB printers + installing vendor drivers
@@ -39,8 +39,8 @@ services:
     build:
       context: .
       dockerfile: scanner/Dockerfile
-    image: printscan-scanner:local
-    container_name: printscan-scanner
+    image: printkada-scanner:local
+    container_name: printkada-scanner
     restart: unless-stopped
     network_mode: host
     privileged: true          # USB scanners
@@ -71,8 +71,8 @@ services:
     build:
       context: .
       dockerfile: inbox/Dockerfile
-    image: printscan-inbox:local
-    container_name: printscan-inbox
+    image: printkada-inbox:local
+    container_name: printkada-inbox
     restart: unless-stopped
     network_mode: host
     env_file: .env

@@ -94,7 +94,7 @@ case "$AVAHI" in
 esac
 
 # --- 5. Start CUPS with a watchdog (driver installers sometimes restart it) --
-rm -f /run/cups/cupsd.pid /run/printscan-drivers
+rm -f /run/cups/cupsd.pid /run/printkada-drivers
 cups_watchdog() {
   while true; do
     pid=$(pgrep -ox cupsd)

@@ -16,7 +16,7 @@ import threading
 import time
 from pathlib import Path
 
-FOLDER = Path(tempfile.gettempdir()) / "printscan-uploads"
+FOLDER = Path(tempfile.gettempdir()) / "printkada-uploads"
 KEEP_FOR = 1800                  # seconds an upload is kept after it was last used
 KEEP_UPLOADS = 80                # and never more than this many, or this many bytes
 KEEP_BYTES = 1024 ** 3

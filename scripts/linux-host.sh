@@ -171,7 +171,7 @@ prepare() {
   ok "avahi-daemon: $(unit_state avahi-daemon), ipp-usb: $(unit_state ipp-usb) (ipp-usb starts when a supported USB printer is plugged in)"
   [ $want_docker = 1 ] && [ $have_docker = 0 ] && do_install_docker
   if [ ${#pkgs[@]} -gt 0 ] && command -v docker >/dev/null \
-     && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx printscan-hub; then
+     && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx printkada; then
     warn "The hub is already running: restart it so it picks up the change (docker compose restart hub)."
   fi
   echo
@@ -179,9 +179,9 @@ prepare() {
 }
 restore() {
   as_root restore
-  if command -v docker >/dev/null && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx printscan-hub; then
+  if command -v docker >/dev/null && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx printkada; then
     if [ "$CUPS_PORT" = 631 ]; then
-      warn "printscan-hub is running and uses port 631. Stop it first (docker compose down), or set CUPS_PORT in .env."
+      warn "printkada is running and uses port 631. Stop it first (docker compose down), or set CUPS_PORT in .env."
       exit 1
     fi
   fi

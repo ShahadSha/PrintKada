@@ -80,7 +80,7 @@ def driver_files():
 
 def write(file, with_drivers=True):
     parts = settings()
-    manifest = {"app": "printscan-hub", "format": FORMAT, "made": time.time(),
+    manifest = {"app": "printkada", "format": FORMAT, "made": time.time(),
                 "printers": printer_names(parts.get("cups/printers.conf", b"").decode(errors="replace"))}
     with zipfile.ZipFile(file, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("manifest.json", json.dumps(manifest, indent=1))
@@ -143,7 +143,7 @@ def open_backup(file):
             raise zipfile.BadZipFile("damaged")
         parts = {i.filename: z.read(i) for i in infos if i not in driver}
         manifest, portal = json.loads(parts["manifest.json"]), json.loads(parts["portal.json"])
-        if manifest.get("app") != "printscan-hub" or not isinstance(manifest.get("format"), int):
+        if manifest.get("app") not in ("printkada", "printscan-hub") or not isinstance(manifest.get("format"), int):
             raise ValueError("not ours")
         if manifest["format"] > FORMAT:
             raise BackupProblem("This backup was made by a newer version of the hub. Update this hub first.")

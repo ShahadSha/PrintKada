@@ -1,25 +1,30 @@
 <p align="center">
-  <img src="hub/portal/static/icon.svg" alt="PrintKada" width="80" />
+  <img src="hub/portal/static/icon.svg" alt="" width="88" />
 </p>
 <h1 align="center">PrintKada</h1>
 <p align="center">
-  Your own print and scan shop at home<br>
-  <sub><em>kada</em> (കട) is Malayalam for shop</sub>
+  <strong>Your own print and scan shop at home.</strong><br>
+  Any phone, any PC, nothing to install.
 </p>
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-1a1a1a?style=for-the-badge" alt="MIT License" /></a>
-  <a href="#quick-start"><img src="https://img.shields.io/badge/Docker_Compose-1a1a1a?style=for-the-badge&logo=docker&logoColor=white" alt="Runs with Docker Compose" /></a>
-  <a href="#tested-hardware"><img src="https://img.shields.io/badge/Tested_hardware-1a1a1a?style=for-the-badge" alt="Tested hardware" /></a>
-</p>
-<p align="center">
-  <strong>One box on your network that holds all the printer and scanner drivers,</strong><br>
-  so other computers don't have to install anything.<br>
-  Even a locked-down work laptop can print and scan: it's just a website.
+  <a href="#quick-start"><img src="https://img.shields.io/badge/Quick_start-4_commands-2563eb?style=flat-square" alt="Quick start" /></a>
+  <a href="#tested-hardware"><img src="https://img.shields.io/badge/Printers-USB_and_network-2563eb?style=flat-square" alt="Works with USB and network printers" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2563eb?style=flat-square" alt="MIT License" /></a>
 </p>
 
+In Kerala, the **photostat kada** (കട, *shop*) is where you go to print a form, copy a page, or get passport photos and a stapled
+booklet. PrintKada is that shop on a small computer at home. Connect your printer to it once, and everyone on your network can use it
+from the browser, even on a locked-down work laptop. The hub holds all the printer and scanner drivers, and your files stay on your own
+computer.
+
 <p align="center">
-  <img src="docs/home.png" alt="PrintKada home page with big Print and Scan buttons and printer status" width="800" />
+  <img src="docs/home.png" alt="PrintKada home page with big Print and Scan buttons, the print queue and printer status" width="800" />
 </p>
+
+**Jump to:** [Features](#features) · [Quick start](#quick-start) · [Drivers](#installing-drivers) · [Booklets](#booklets-and-printing-on-both-sides) ·
+[Saving ink](#saving-ink) · [Nozzle care](#keeping-inkjet-nozzles-from-clogging) · [Phone scans](#scan-with-your-phone) ·
+[Scanners](#how-scanning-works) · [Phones and PCs](#using-it-from-client-computers) · [Updating and backup](#updating) ·
+[Security](#security) · [Words explained](#help-terms-explained)
 
 ---
 
@@ -38,6 +43,10 @@
 New to printer and scanner jargon (ADF, IPP, eSCL, PPD…)? See [Help: terms explained](#help-terms-explained).
 
 ## Features
+
+<p align="center">
+  <img src="docs/print.png" alt="The Print page with a 16-page document as a booklet: the preview of every sheet on the left, the settings on the right" width="800" />
+</p>
 
 On the **Print** page:
 
@@ -120,9 +129,9 @@ Built in:
 
 | Container | Base image | What runs inside |
 |---|---|---|
-| **hub** (`printscan-hub`) | Debian 12 (bookworm-slim) | **CUPS** print server and its drivers, the **web portal** (Python/Flask, served by gunicorn, talks to CUPS via pycups), **LibreOffice** to turn Office files into PDF, **Avahi** for printer discovery, the `hub-driver` installer, and the gateway to the scan page that keeps private scans private (SQLite, in `data/portal/`) |
-| **scanner** (`printscan-scanner`) | [`sbs20/scanservjs`](https://hub.docker.com/r/sbs20/scanservjs) | **scanservjs** web scanning app on top of **SANE** and **sane-airscan**, plus the hub's additions: driver installer, feeder detection, whole-stack feeder scans, 2-sided (long/short edge), page review before saving, links to View & rotate, Letter default, tooltips (press and hold on touch screens), "Scan now" label |
-| **inbox** (`printscan-inbox`) | Alpine 3.20 | **vsftpd** FTP server (and **Samba** on Linux hosts) that saves the printer's own scans into `scans/` |
+| **hub** (`printkada`) | Debian 12 (bookworm-slim) | **CUPS** print server and its drivers, the **web portal** (Python/Flask, served by gunicorn, talks to CUPS via pycups), **LibreOffice** to turn Office files into PDF, **Avahi** for printer discovery, the `hub-driver` installer, and the gateway to the scan page that keeps private scans private (SQLite, in `data/portal/`) |
+| **scanner** (`printkada-scanner`) | [`sbs20/scanservjs`](https://hub.docker.com/r/sbs20/scanservjs) | **scanservjs** web scanning app on top of **SANE** and **sane-airscan**, plus the hub's additions: driver installer, feeder detection, whole-stack feeder scans, 2-sided (long/short edge), page review before saving, links to View & rotate, Letter default, tooltips (press and hold on touch screens), "Scan now" label |
+| **inbox** (`printkada-inbox`) | Alpine 3.20 | **vsftpd** FTP server (and **Samba** on Linux hosts) that saves the printer's own scans into `scans/` |
 
 The scan app isn't reachable on its own port. The portal serves it at `/scan/app/` and shows it inside its **Scan** tab,
 so it can decide who sees which scans. Ports above are the defaults; change them in `.env`.
@@ -146,7 +155,7 @@ PrintKada mostly wires together existing open-source projects. Many thanks to th
 | [vsftpd](https://security.appspot.com/vsftpd.html), [Samba](https://www.samba.org/) | The scan inbox (Scan to FTP / network folder) |
 | [Debian](https://www.debian.org/), [Alpine Linux](https://alpinelinux.org/), [Docker Compose](https://docs.docker.com/compose/) | Base images and running everything together |
 
-Each project keeps its own license (see [License](#license-and-credits)). The hub's own code is the portal (`hub/portal/`), the
+Each project keeps its own license (see [License](#license)). The hub's own code is the portal (`hub/portal/`), the
 entrypoints, `shared/hub-driver`, the scanner add-ons (`scanner/hub-*.js`,
 `scanservjs/config/config.local.js`) and the compose files.
 
@@ -189,6 +198,7 @@ runs the same on Fedora, RHEL, Rocky, Alma, Arch or openSUSE. What that means:
   `sudo firewall-cmd --permanent --add-service={http,ipp,ftp,samba,mdns} && sudo firewall-cmd --reload`.
 
 These hosts aren't in [Tested hardware](#tested-hardware) yet; if you try one, please add a row.
+
 ### Linux host prep: why stop the host's CUPS?
 
 On Linux the hub uses **host networking**, so its CUPS needs port **631** (or your `CUPS_PORT`) on the machine itself.
@@ -438,10 +448,10 @@ container is rebuilt or updated:
 From a shell:
 
 ```bash
-docker exec printscan-hub hub-driver search brother
-docker exec printscan-hub hub-driver apt printer-driver-dymo
-docker exec printscan-hub hub-driver add /drivers/debs/mfcl2710dwpdrv-4.0.0-1.i386.deb
-docker exec printscan-hub hub-driver list
+docker exec printkada hub-driver search brother
+docker exec printkada hub-driver apt printer-driver-dymo
+docker exec printkada hub-driver add /drivers/debs/mfcl2710dwpdrv-4.0.0-1.i386.deb
+docker exec printkada hub-driver list
 ```
 
 Notes:
@@ -867,11 +877,11 @@ yourself: driver scripts in them run as root.
 | **SMB** | Windows file sharing (`\\server\share`). An alternative "Scan to Network" target on Linux hosts |
 | **USB/IP (usbipd-win)** | A tool that passes a USB device from Windows into Docker Desktop's virtual machine |
 
-## License and credits
+## License
 
 PrintKada's own code is released under the [MIT License](LICENSE).
 
 The projects it builds on keep their own licenses. Notably, scanservjs is GPL-2.0: if you publish
-a built `printscan-scanner` image, its scanservjs part falls under that license.
+a built `printkada-scanner` image, its scanservjs part falls under that license.
 
-Started from [kyrlon/printscan-hub](https://github.com/kyrlon/printscan-hub) (MIT).
+<sub>Started from [kyrlon/printscan-hub](https://github.com/kyrlon/printscan-hub).</sub>
