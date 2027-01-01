@@ -1,4 +1,4 @@
-"""PrintScan Hub portal.
+"""PrintKada portal.
 
 Public:  upload a file from any browser and print it (no drivers on the client).
 Admin:   add/remove printers, discover devices, install drivers.
@@ -42,7 +42,7 @@ import uploads
 
 ADMIN_USER = os.environ.get("ADMIN_USER", "admin")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
-HUB_NAME = os.environ.get("HUB_NAME", "PrintScan Hub")
+HUB_NAME = os.environ.get("HUB_NAME", "PrintKada")
 CUPS_PORT = os.environ.get("CUPS_PORT", "631").strip() or "631"   # where laptops print to
 def _env_mb(name, default):
     """Read a size in MB from .env; a typo falls back to the default instead of crashing."""
@@ -242,7 +242,7 @@ def require_admin(view):
               and hmac.compare_digest(auth.password or "", ADMIN_PASSWORD))
         if not ok:
             return Response("Admin login required", 401,
-                            {"WWW-Authenticate": 'Basic realm="PrintScan Hub admin"'})
+                            {"WWW-Authenticate": 'Basic realm="PrintKada admin"'})
         return view(*args, **kwargs)
     return wrapper
 
@@ -2691,7 +2691,7 @@ def private_download(file, name):
 @app.get("/admin/backup")
 @require_admin
 def admin_backup():
-    return private_download(backup.make(), time.strftime("printscan-hub-backup-%Y-%m-%d.zip"))
+    return private_download(backup.make(), time.strftime("printkada-backup-%Y-%m-%d.zip"))
 
 
 @app.get("/admin/backup/before")
@@ -2700,7 +2700,7 @@ def admin_backup_before():
     """What the last restore replaced."""
     if not backup.BEFORE.exists():
         abort(404)
-    return private_download(backup.BEFORE, time.strftime("printscan-hub-before-restore-%Y-%m-%d.zip", time.localtime(backup.BEFORE.stat().st_mtime)))
+    return private_download(backup.BEFORE, time.strftime("printkada-before-restore-%Y-%m-%d.zip", time.localtime(backup.BEFORE.stat().st_mtime)))
 
 
 @app.post("/admin/restore")

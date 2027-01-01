@@ -1,5 +1,5 @@
 #!/bin/bash
-# PrintScan Hub: runs around each scanimage call that scanservjs makes, set up by
+# PrintKada: runs around each scanimage call that scanservjs makes, set up by
 # config.local.js. scanservjs' temp files are ~tmp-scan-<pass>-NNNN.tif (from
 # --batch) or ~tmp-scan-0-NNNN.tif (one page per pass); it turns every *.tif left
 # in the folder into the final file, sorted by name.

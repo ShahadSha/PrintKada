@@ -1,4 +1,4 @@
-# PrintScan Hub - CUPS print server + web "upload & print" portal + driver manager
+# PrintKada - CUPS print server + web "upload & print" portal + driver manager
 FROM debian:bookworm-slim
 
 # Set to false to skip LibreOffice (~400 MB). Without it the portal can still

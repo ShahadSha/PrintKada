@@ -1,4 +1,4 @@
-// PrintScan Hub: show the selected scanner's document-feeder state under the
+// PrintKada: show the selected scanner's document-feeder state under the
 // Device field. The state comes from scanservjs' own /api/v1/context, where
 // config.local.js adds it per device (features["--source"].hubFeeder).
 (function () {

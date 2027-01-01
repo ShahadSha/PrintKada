@@ -1,4 +1,4 @@
-// PrintScan Hub: on touch screens, press and hold anything that has a hover
+// PrintKada: on touch screens, press and hold anything that has a hover
 // tooltip (a title attribute) to see it in a bubble. Desktop hover is unchanged.
 // Used by the portal and, copied into the image, by the scan app.
 (function () {

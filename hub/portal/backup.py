@@ -168,7 +168,7 @@ def open_backup(file):
         if isinstance(e, BackupProblem):
             raise
         print(f"[portal] backup refused: {type(e).__name__}: {e}", flush=True)
-        raise BackupProblem("This isn't a backup of a PrintScan Hub. Nothing was changed.")
+        raise BackupProblem("This isn't a PrintKada backup. Nothing was changed.")
     return z, parts, portal
 
 

@@ -1,4 +1,4 @@
-# PrintScan Hub
+# PrintKada
 #   http://<server>/        home, upload & print, scanning (/scan), admin
 #   ipp://<server>:631/printers/<queue>   add as a driverless network printer (port: CUPS_PORT)
 # The scan app (scanservjs) only listens inside the host; the portal serves it

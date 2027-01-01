@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepare a Linux host (Debian, Ubuntu, Raspberry Pi OS) for PrintScan Hub.
+# Prepare a Linux host (Debian, Ubuntu, Raspberry Pi OS) for PrintKada.
 #
 #   scripts/linux-host.sh status           check services, ports and printers (read-only)
 #   scripts/linux-host.sh prepare [opts]   stop the host's own CUPS so the hub can use port 631,

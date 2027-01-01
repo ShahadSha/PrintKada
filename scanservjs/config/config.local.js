@@ -305,7 +305,7 @@ try {
     return toBuffer.call(this);
   };
 } catch (e) {
-  console.warn(`PrintScan Hub scan extras are off (${e.message})`);
+  console.warn(`PrintKada scan extras are off (${e.message})`);
 }
 
 // The Scan page's device list shows device.name, which scanservjs sets to the

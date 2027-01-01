@@ -1,4 +1,4 @@
-// PrintScan Hub: links from the scan app to the hub's "View & rotate" page
+// PrintKada: links from the scan app to the hub's "View & rotate" page
 // (hub/portal/scanview.py): a bar after each finished scan, and an eye icon in the
 // FILES list (patched into scanservjs, see scanner/Dockerfile).
 (function () {

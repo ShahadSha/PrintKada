@@ -75,7 +75,7 @@ if [ "$SMB" = true ]; then
 [global]
   server role = standalone server
   workgroup = WORKGROUP
-  server string = PrintScan Hub inbox
+  server string = PrintKada inbox
   smb ports = $SMB_PORT
   server min protocol = $([ "$SMB1" = true ] && echo NT1 || echo SMB2)
   ntlm auth = $([ "$SMB1" = true ] && echo yes || echo ntlmv2-only)

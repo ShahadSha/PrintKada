@@ -1,7 +1,11 @@
 <p align="center">
-  <img src="hub/portal/static/icon.svg" alt="PrintScan Hub" width="80" />
+  <img src="hub/portal/static/icon.svg" alt="PrintKada" width="80" />
 </p>
-<h1 align="center">PrintScan Hub</h1>
+<h1 align="center">PrintKada</h1>
+<p align="center">
+  Your own print and scan shop at home<br>
+  <sub><em>kada</em> (കട) is Malayalam for shop</sub>
+</p>
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-1a1a1a?style=for-the-badge" alt="MIT License" /></a>
   <a href="#quick-start"><img src="https://img.shields.io/badge/Docker_Compose-1a1a1a?style=for-the-badge&logo=docker&logoColor=white" alt="Runs with Docker Compose" /></a>
@@ -14,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/home.png" alt="PrintScan Hub home page with big Print and Scan buttons and printer status" width="800" />
+  <img src="docs/home.png" alt="PrintKada home page with big Print and Scan buttons and printer status" width="800" />
 </p>
 
 ---
@@ -125,7 +129,7 @@ so it can decide who sees which scans. Ports above are the defaults; change them
 
 ### Built with
 
-PrintScan Hub mostly wires together existing open-source projects. Many thanks to them:
+PrintKada mostly wires together existing open-source projects. Many thanks to them:
 
 | Project | Used for |
 |---|---|
@@ -152,7 +156,7 @@ Best on a **Linux** host: a Raspberry Pi, mini PC, NAS or VM. The steps below ar
 Raspberry Pi OS and DietPi; for Fedora, RHEL and others see [non-Debian hosts](#on-fedora-rhel-arch-or-another-non-debian-host).
 
 ```bash
-git clone https://github.com/ShahadSha/printscan-hub.git && cd printscan-hub
+git clone https://github.com/ShahadSha/PrintKada.git && cd PrintKada
 scripts/linux-host.sh prepare          # stop the host's CUPS; asks to install Docker, Avahi, ipp-usb (see below)
 cp .env.example .env                   # set ADMIN_PASSWORD and HUB_ADDRESS (this machine's LAN IP)
 docker compose up -d --build
@@ -865,7 +869,7 @@ yourself: driver scripts in them run as root.
 
 ## License and credits
 
-PrintScan Hub's own code is released under the [MIT License](LICENSE).
+PrintKada's own code is released under the [MIT License](LICENSE).
 
 The projects it builds on keep their own licenses. Notably, scanservjs is GPL-2.0: if you publish
 a built `printscan-scanner` image, its scanservjs part falls under that license.

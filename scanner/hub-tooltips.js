@@ -1,4 +1,4 @@
-// PrintScan Hub: hover descriptions for scanservjs' controls.
+// PrintKada: hover descriptions for scanservjs' controls.
 // Matches on visible text (not internal class names or minified code), so it
 // keeps working across scanservjs updates and with each scanner's own option names.
 (function () {
