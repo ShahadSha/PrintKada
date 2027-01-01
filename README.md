@@ -17,9 +17,6 @@
   <img src="docs/home.png" alt="PrintScan Hub home page with big Print and Scan buttons and printer status" width="800" />
 </p>
 
-> **Based on** [kyrlon/printscan-hub](https://github.com/kyrlon/printscan-hub) by Kyron Longwood, who made the original hub.
-> This is now a project of its own. See [What's different from the original](#whats-different-from-the-original).
-
 ---
 
 | What | Where | Who |
@@ -36,7 +33,7 @@
 
 New to printer and scanner jargon (ADF, IPP, eSCL, PPD…)? See [Help: terms explained](#help-terms-explained).
 
-## What's different from the original
+## Features
 
 On the **Print** page:
 
@@ -97,8 +94,6 @@ Built in:
   many Brother, Samsung, Xerox, small HP and label printers. Nothing to install first, and an update doesn't have to
   download them again.
 
-Already running the original hub? See [Switching from the original](#switching-from-the-original).
-
 ## How it fits together
 
 `docker compose up` starts three containers. The scanner and inbox share the `scans/` folder, so scans the printer sends to the inbox appear on the scan page.
@@ -147,7 +142,7 @@ PrintScan Hub mostly wires together existing open-source projects. Many thanks t
 | [vsftpd](https://security.appspot.com/vsftpd.html), [Samba](https://www.samba.org/) | The scan inbox (Scan to FTP / network folder) |
 | [Debian](https://www.debian.org/), [Alpine Linux](https://alpinelinux.org/), [Docker Compose](https://docs.docker.com/compose/) | Base images and running everything together |
 
-Each project keeps its own license (see [License](#license)). The hub's own code is the portal (`hub/portal/`), the
+Each project keeps its own license (see [License](#license-and-credits)). The hub's own code is the portal (`hub/portal/`), the
 entrypoints, `shared/hub-driver`, the scanner add-ons (`scanner/hub-*.js`,
 `scanservjs/config/config.local.js`) and the compose files.
 
@@ -794,22 +789,6 @@ folder too if you use it.
 Keep the file private. It holds password hashes, and printer addresses can include a password. Only restore backups you made
 yourself: driver scripts in them run as root.
 
-### Switching from the original
-
-If you already run [kyrlon/printscan-hub](https://github.com/kyrlon/printscan-hub), you can switch without setting up your
-printers again. Back up first, then run this in your hub's folder:
-
-```bash
-sudo cp -a data ../printscan-hub-data-backup
-git remote set-url origin https://github.com/ShahadSha/printscan-hub.git
-git pull
-docker compose up -d --build
-```
-
-To go back, set the address to `https://github.com/kyrlon/printscan-hub.git` again, then run `git fetch`,
-`git checkout -B main origin/main` and `docker compose up -d --build`. Your printers stay; the original just ignores the
-nozzle care schedules.
-
 ## Security
 
 - CUPS (port 631) only accepts clients on the **local network** (`@LOCAL`). The portal (port 80),
@@ -884,10 +863,11 @@ nozzle care schedules.
 | **SMB** | Windows file sharing (`\\server\share`). An alternative "Scan to Network" target on Linux hosts |
 | **USB/IP (usbipd-win)** | A tool that passes a USB device from Windows into Docker Desktop's virtual machine |
 
-## License
+## License and credits
 
-PrintScan Hub's own code is released under the [MIT License](LICENSE). The original is by Kyron Longwood
-([kyrlon/printscan-hub](https://github.com/kyrlon/printscan-hub)); the additions in this project use the same license.
+PrintScan Hub's own code is released under the [MIT License](LICENSE).
 
 The projects it builds on keep their own licenses. Notably, scanservjs is GPL-2.0: if you publish
 a built `printscan-scanner` image, its scanservjs part falls under that license.
+
+Started from [kyrlon/printscan-hub](https://github.com/kyrlon/printscan-hub) (MIT).
