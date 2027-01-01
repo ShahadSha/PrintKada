@@ -17,8 +17,8 @@
   <img src="docs/home.png" alt="PrintScan Hub home page with big Print and Scan buttons and printer status" width="800" />
 </p>
 
-> **This is a fork** of [kyrlon/printscan-hub](https://github.com/kyrlon/printscan-hub) by Kyron Longwood, who made the
-> hub. It has everything the original has, plus the features under [What this fork adds](#what-this-fork-adds).
+> **Based on** [kyrlon/printscan-hub](https://github.com/kyrlon/printscan-hub) by Kyron Longwood, who made the original hub.
+> This is now a project of its own. See [What's different from the original](#whats-different-from-the-original).
 
 ---
 
@@ -36,7 +36,7 @@
 
 New to printer and scanner jargon (ADF, IPP, eSCL, PPD…)? See [Help: terms explained](#help-terms-explained).
 
-## What this fork adds
+## What's different from the original
 
 On the **Print** page:
 
@@ -887,7 +887,7 @@ nozzle care schedules.
 ## License
 
 PrintScan Hub's own code is released under the [MIT License](LICENSE). The original is by Kyron Longwood
-([kyrlon/printscan-hub](https://github.com/kyrlon/printscan-hub)); this fork's additions use the same license.
+([kyrlon/printscan-hub](https://github.com/kyrlon/printscan-hub)); the additions in this project use the same license.
 
 The projects it builds on keep their own licenses. Notably, scanservjs is GPL-2.0: if you publish
 a built `printscan-scanner` image, its scanservjs part falls under that license.
